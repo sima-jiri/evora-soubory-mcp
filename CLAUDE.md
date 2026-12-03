@@ -19,7 +19,7 @@ Vzdálený MCP server (Next.js 16 na Vercelu, region fra1), který Claudovi zpř
 - Konektor vidí jen kořeny z `lib/soubory/koreny.ts` a služba jen kořeny z `nastaveni.json`. Na server jde vždy id kořene + relativní cesta, nikdy absolutní cesta. Kontrolu cest (`bezpecnaCesta` v konektoru, `Over-Cestu` ve službě) neoslabovat: obě vrstvy musí zůstat nezávislé.
 - Služba poslouchá jen pro localhost (cloudflared), chce klíč `X-Soubory-Klic` a ven je jen přes Cloudflare Tunnel + Access se servisním tokenem. Port služby (461–479, je v nastaveni.json) nikdy nevystavovat do internetu.
 - **Mazání, přepis a přesun jsou zakázané.** Služba v1 přijme jen GET. Až přibude zápis (v2): jen nový soubor (`FileMode.CreateNew`), nová složka, vždy dvoukrokově `soubory_pripravit_*` → `soubory_potvrdit_zapis` (lístek vázaný na uživatele, 15 minut, ne dřív než 15 s po náhledu, výslovné „ano“ v nové zprávě). Kód k opsání Jirka nechce.
-- Omezené složky (Účtárna) vidí jen `SOUBORY_OMEZENE_USERS`; pro ostatní se chovají jako neexistující. Odkaz ke stažení ověřuje práva znovu.
+- Omezené složky (Účtárna) vidí jen `SOUBORY_OMEZENE_USERS`; pro ostatní se chovají jako neexistující. Do Účtárny se v2 smí zapisovat (výpisy z e-mailu, pokyn vlastníka 3. 12. 2026), ale jen kdo je v `SOUBORY_OMEZENE_USERS` i ve `WRITE_USERS`. Odkaz ke stažení ověřuje práva znovu.
 - Zapisovat smí jen uživatelé z `WRITE_USERS`; nikoho nepřidávat bez výslovného pokynu vlastníka.
 - Odkaz ke stažení zobrazí v prohlížeči jen PDF, běžné obrázky a TXT; cokoli jiného (HTML, SVG, …) vždy jen stáhne. Adresa služby ani klíč se nikdy nevrací ve výstupu.
 - Audit nesmí obsahovat cesty, názvy souborů ani obsah, jen uživatele, nástroj, složku (id kořene) a výsledek. Log služby taky.

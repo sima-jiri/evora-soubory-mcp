@@ -27,7 +27,7 @@ export interface Koren {
 const SDILENI = "\\\\evoraserver.evora.local\\Evora CZ";
 
 const VYCHOZI: Koren[] = [
-  { id: "ecz-uctarna", nazev: "040-Uctarna", sdileni: SDILENI, popis: "Účtárna Evora CZ", zapis: false, omezeno: true },
+  { id: "ecz-uctarna", nazev: "040-Uctarna", sdileni: SDILENI, popis: "Účtárna Evora CZ (výpisy, doklady)", zapis: true, omezeno: true },
   { id: "ecz-obchod", nazev: "100-Obchod", sdileni: SDILENI, popis: "Obchod – projekty (poptávka, nabídky, objednávka, nákup, předání, fakturace, reklamace)", zapis: true, projekty: true },
   { id: "ecz-logistika", nazev: "200-Logistika", sdileni: SDILENI, popis: "Logistika", zapis: false },
   { id: "ecz-sklad", nazev: "210-Sklad", sdileni: SDILENI, popis: "Sklad", zapis: false },

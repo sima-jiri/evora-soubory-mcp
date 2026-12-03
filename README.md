@@ -36,7 +36,7 @@ Cestu jde zadat jako `slozka` + `cesta` (`100-Obchod` + `Novák\01 POPTÁVKA`) n
 
 | id | Složka | Právo (návrh) |
 |---|---|---|
-| `ecz-uctarna` | 040-Uctarna | jen čtení, jen `SOUBORY_OMEZENE_USERS` |
+| `ecz-uctarna` | 040-Uctarna | čtení + zápis (v2, nahrávání výpisů z e-mailu), jen `SOUBORY_OMEZENE_USERS` |
 | `ecz-obchod` | 100-Obchod | čtení + zápis (v2), zde se zakládají projekty |
 | `ecz-logistika` | 200-Logistika | jen čtení |
 | `ecz-sklad` | 210-Sklad | jen čtení |
