@@ -127,6 +127,7 @@ export const registerSouboryTools: ToolModule = (server) => {
             ...radkyStromu(s.koren),
             prazdne.length ? `\nPrázdné složky (${prazdne.length}): ${prazdne.join(", ")}` : "",
             s.zkraceno ? "\n[Složka je moc velká, počty jsou neúplné. Zvol užší cestu.]" : "",
+            s.index ? `\n[Podle nočního indexu z ${datum(s.index)}; novější změny v počtech nejsou.]` : "",
           ]
             .filter(Boolean)
             .join("\n"),

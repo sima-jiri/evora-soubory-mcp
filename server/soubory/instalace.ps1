@@ -91,10 +91,22 @@ $UlohaIndex = 'Evora soubory MCP index'
 $akceIndex = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Cil\index-souboru.ps1`""
 $noc = New-ScheduledTaskTrigger -Daily -At '02:30'
 $nastIndex = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3) -StartWhenAvailable -Priority 7
-if (Get-ScheduledTask -TaskName $UlohaIndex -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $UlohaIndex -Confirm:$false }
-Register-ScheduledTask -TaskName $UlohaIndex -Action $akceIndex -Trigger $noc -Settings $nastIndex -Principal $ucet -Description 'Noční index souborů pro Evora Soubory MCP: jen názvy, velikosti a data v povolených složkách.' | Out-Null
-Start-ScheduledTask -TaskName $UlohaIndex
-Write-Host '   Noční index: úloha Evora soubory MCP index (2:30), první běh právě začal.'
+$ulohaIndexu = Get-ScheduledTask -TaskName $UlohaIndex -ErrorAction SilentlyContinue
+if ($ulohaIndexu -and $ulohaIndexu.State -eq 'Running') {
+  # Rozběhnutý index nepřerušovat (jinak by se začínal znovu a server by dlouho odpovídal pomalu).
+  Write-Host '   Noční index: úloha právě běží, nechávám ji doběhnout.'
+} else {
+  if ($ulohaIndexu) { Unregister-ScheduledTask -TaskName $UlohaIndex -Confirm:$false }
+  Register-ScheduledTask -TaskName $UlohaIndex -Action $akceIndex -Trigger $noc -Settings $nastIndex -Principal $ucet -Description 'Noční index souborů pro Evora Soubory MCP: jen názvy, velikosti a data v povolených složkách.' | Out-Null
+  # Hned spustit jen tehdy, když ještě není čerstvý index (mladší než 36 h); jinak až v noci.
+  $cerstvy = @(Get-ChildItem -LiteralPath (Join-Path $Cil 'index') -Filter '*.tsv' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddHours(-36) })
+  if ($cerstvy.Count -eq 0) {
+    Start-ScheduledTask -TaskName $UlohaIndex
+    Write-Host '   Noční index: úloha Evora soubory MCP index (2:30), první běh právě začal.'
+  } else {
+    Write-Host '   Noční index: úloha Evora soubory MCP index (2:30), čerstvý index už je, další běh v noci.'
+  }
+}
 Start-Sleep -Seconds 4
 
 Write-Host '6/6 Test' -ForegroundColor Cyan

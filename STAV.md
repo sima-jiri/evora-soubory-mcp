@@ -13,3 +13,9 @@ Další: analýza struktury (Jirka 3. 12.: chytré hledání „najdi projekt X�
 - U `.gpc` nejdřív ověřit, že stejný výpis už není v `DATOVÉ VÝPISY\Načtené` (tam Pohoda odkládá načtené výpisy) ani přímo v `DATOVÉ VÝPISY`. Duplicitu poznávat podle názvu souboru (pokyn Jirky, ne podle hlavičky GPC). Když už tam soubor stejného názvu je, nenahrávat a říct, kde leží.
 - `.gpc` chodí e-mailem zabalené v ZIPu (Jirka 3. 12.): ZIP poslaný do `DATOVÉ VÝPISY` konektor rozbalí a nahraje jen `.gpc` z archivu, každý s kontrolou výše. Náhled vypíše, co nahraje a co přeskočí.
 - Zdroj: příloha e-mailu ve schránce uživatele (konektor Evora M365), nahrání jen po náhledu a výslovném „ano“, `FileMode.CreateNew`.
+
+## 3. 12. 2026 odpoledne – služba 2.2.0 (pomalé hledání a přehled)
+- Hlášení: hledání přes celé 100-Obchod a přehled projektu skončily timeoutem, zatímco běžel první index (úloha vracela 267009 = 0x41301, tj. pořád běží).
+- Příčiny: služba vyřizuje požadavky po jednom a procházení disku smělo trvat 20 s, takže druhý dotaz ve frontě přetekl 30 s timeout konektoru; strom, složky a soubory index vůbec nepoužívaly; hledání v indexu porovnávalo jen poslední slovo cesty (`Split('')` místo `Split('\')`).
+- Oprava: limit procházení 12 s; strom (přehled) se s indexem počítá rovnou z indexu; složky a soubory zkusí disk 6 s a pak přejdou na index (výstup má `index` s časem); hledání v indexu porovnává celý název. `instalace.ps1` nepřeruší běžící index a nespouští ho znovu, když je čerstvý.
+- Na serveru je potřeba aktualizace služby (nové `soubory-sluzba.ps1` a `instalace.ps1`, znovu `instalace.ps1`).

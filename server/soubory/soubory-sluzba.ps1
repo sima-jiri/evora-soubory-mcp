@@ -26,7 +26,7 @@
   Log: log\RRRR-MM.log - čas, metoda, akce, kořen, stav, velikost. Bez cest, názvů souborů a obsahu.
 #>
 $ErrorActionPreference = 'Stop'
-$Verze = '2.1.0'
+$Verze = '2.2.0'
 $Adresar = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $Nastaveni = Get-Content -Raw -Encoding UTF8 (Join-Path $Adresar 'nastaveni.json') | ConvertFrom-Json
@@ -40,7 +40,9 @@ $Klic = (Get-Content -Raw -Encoding UTF8 (Join-Path $Adresar 'klic.txt')).Trim()
 if ($Klic.Length -lt 32) { throw 'Klíč v klic.txt musí mít aspoň 32 znaků.' }
 
 $MaxPolozek = 20000        # strom a hledání projdou nejvýš tolik položek
-$MaxSekund = 20            # ... a nejdéle tolik sekund, pak vrátí, co mají (zkraceno)
+$MaxSekund = 12            # ... a nejdéle tolik sekund, pak vrátí, co mají (zkraceno). Služba obsluhuje
+                           # požadavky po jednom, dva za sebou se tak vejdou do 30 s timeoutu konektoru.
+$SekundPredIndexem = 6     # strom/slozky/soubory: po tolika sekundách na disku přejdou na noční index
 $Ignorovat = @('thumbs.db', 'desktop.ini', '.ds_store')
 $Kos = '_Koš'              # koš v každém kořeni; konektor nikdy nic nemaže trvale
 $MaxNahrani = 100MB        # Cloudflare stejně víc v jednom požadavku nepustí
@@ -227,9 +229,55 @@ function Rel-Cesta([string]$koren, [string]$rel) {
   if (-not $rel) { return '' }
   return Relativni $koren (Over-Cestu $koren $rel)
 }
+# Strom z indexu: stejný tvar jako Uzel (počty a velikost celé větve, uzly do zvolené hloubky).
+function Uzel-Ix($uzly, [string]$k) {
+  $u = $uzly[$k]
+  if ($null -eq $u) {
+    $u = [ordered]@{ nazev = $k.Split('\')[-1]; souboru = 0; souboruCelkem = 0; velikostCelkem = [int64]0; _t = [int64]0 }
+    $uzly[$k] = $u
+  }
+  return $u
+}
+function Sloz-Ix($uzly, $deti, $hlubsi, [string]$k) {
+  $u = $uzly[$k]
+  if ($u._t -gt 0) { $u.posledniZmena = ([DateTime]::new($u._t)).ToString('s') }
+  $u.Remove('_t')
+  if ($deti.ContainsKey($k)) { $u.slozky = @($deti[$k] | Sort-Object | ForEach-Object { Sloz-Ix $uzly $deti $hlubsi $_ }) }
+  if ($hlubsi.ContainsKey($k)) { $u.dalsiSlozek = $hlubsi[$k] }
+  return $u
+}
+function Strom-Z-Indexu($radky, [string]$nazev, [int]$hloubka) {
+  $uzly = @{}; $deti = @{}; $hlubsi = @{}
+  $k0 = Uzel-Ix $uzly ''
+  $k0.nazev = $nazev
+  foreach ($p in $radky) {
+    $casti = $p[3].Split('\')
+    if ($p[0] -eq 'd') {
+      $h = $casti.Count
+      $rodic = [string]::Join('\', $casti, 0, $h - 1)
+      if ($h -le $hloubka) {
+        [void](Uzel-Ix $uzly $p[3])
+        if (-not $deti.ContainsKey($rodic)) { $deti[$rodic] = New-Object Collections.ArrayList }
+        [void]$deti[$rodic].Add($p[3])
+      } elseif ($h -eq $hloubka + 1) { $hlubsi[$rodic] = 1 + [int]$hlubsi[$rodic] }
+      continue
+    }
+    $hRod = $casti.Count - 1
+    $do = [Math]::Min($hRod, $hloubka)
+    for ($i = 0; $i -le $do; $i++) {
+      $u = Uzel-Ix $uzly ([string]::Join('\', $casti, 0, $i))
+      $u.souboruCelkem++
+      $u.velikostCelkem += $p[1]
+      if ($p[2] -gt $u._t) { $u._t = $p[2] }
+      if ($i -eq $hRod) { $u.souboru++ }
+    }
+  }
+  return (Sloz-Ix $uzly $deti $hlubsi '')
+}
+
 # Procházení do šířky s limity: zavolá $akce pro každou viditelnou položku ($f, relativní cesta od $start).
-function Projdi([IO.DirectoryInfo]$start, [scriptblock]$akce, [int]$maxHloubka = 12) {
-  $konec = [DateTime]::UtcNow.AddSeconds($MaxSekund)
+function Projdi([IO.DirectoryInfo]$start, [scriptblock]$akce, [int]$maxHloubka = 12, [int]$sekund = $MaxSekund) {
+  $konec = [DateTime]::UtcNow.AddSeconds($sekund)
   $fronta = New-Object Collections.Queue
   $fronta.Enqueue(@($start, 0))
   $pocet = 0
@@ -296,8 +344,16 @@ function Obsluz($ctx) {
     }
     'strom' {
       $dir = Slozka (Over-Cestu $koren $rel)
+      $hl = Cislo $req 'hloubka' 2 1 4
+      $ix = Index-Radky $koren
+      # S indexem bez čekání na disk (přehled velkých složek by jinak trval desítky sekund).
+      if ($ix) {
+        $out = [ordered]@{ koren = (Strom-Z-Indexu (Index-Pod $ix (Rel-Cesta $koren $rel)) $dir.Name $hl); index = $ix.cas.ToLocalTime().ToString('s') }
+        Odpovez $ctx 200 $out
+        return 0
+      }
       $script:Prosleo = 0; $script:Zkraceno = $false; $script:Konec = [DateTime]::UtcNow.AddSeconds($MaxSekund)
-      $u = Uzel $dir (Cislo $req 'hloubka' 2 1 4)
+      $u = Uzel $dir $hl
       $out = [ordered]@{ koren = $u }
       if ($script:Zkraceno) { $out.zkraceno = $true }
       Odpovez $ctx 200 $out
@@ -319,7 +375,7 @@ function Obsluz($ctx) {
         foreach ($p in $vse) {
           if ($typ -eq 'soubor' -and $p[0] -eq 'd') { continue }
           if ($typ -eq 'slozka' -and $p[0] -ne 'd') { continue }
-          $n = Bez-Diakritiky ($p[3].Split('')[-1])
+          $n = Bez-Diakritiky ($p[3].Split('\')[-1])
           $shoda = $true
           foreach ($s in $slova) { if (-not $n.Contains($s)) { $shoda = $false; break } }
           if (-not $shoda) { continue }
@@ -394,8 +450,18 @@ function Obsluz($ctx) {
       $dir = Slozka (Over-Cestu $koren $rel)
       $hl = Cislo $req 'hloubka' 2 1 3
       $out = New-Object Collections.ArrayList
-      $zkr = Projdi $dir { param($f, $r, $h) if ($f -is [IO.DirectoryInfo]) { [void]$out.Add([ordered]@{ cesta = $r; zmeneno = (Datum $f) }) } } $hl
-      $o = [ordered]@{ slozky = @($out) }
+      $zkr = Projdi $dir { param($f, $r, $h) if ($f -is [IO.DirectoryInfo]) { [void]$out.Add([ordered]@{ cesta = $r; zmeneno = (Datum $f) }) } } $hl $SekundPredIndexem
+      $o = [ordered]@{}
+      $ix = $null; if ($zkr) { $ix = Index-Radky $koren }
+      if ($ix) {
+        # Disk nestihl: z nočního indexu (bez složek založených od té doby).
+        $out = New-Object Collections.ArrayList; $zkr = $false
+        foreach ($p in (Index-Pod $ix (Rel-Cesta $koren $rel))) {
+          if ($p[0] -eq 'd' -and $p[3].Split('').Count -le $hl) { [void]$out.Add([ordered]@{ cesta = $p[3]; zmeneno = ([DateTime]::new($p[2]).ToString('s')) }) }
+        }
+        $o.index = $ix.cas.ToLocalTime().ToString('s')
+      }
+      $o.slozky = @($out)
       if ($zkr) { $o.zkraceno = $true }
       Odpovez $ctx 200 $o
       return 0
@@ -408,8 +474,18 @@ function Obsluz($ctx) {
         param($f, $r, $h)
         if ($f -is [IO.DirectoryInfo]) { [void]$sl.Add($r) } else { [void]$so.Add([ordered]@{ cesta = $r; velikost = $f.Length; zmeneno = (Datum $f) }) }
         if ($sl.Count + $so.Count -ge $max) { return 'stop' }
+      } 12 $SekundPredIndexem
+      $o = [ordered]@{}
+      $ix = $null; if ($zkr -and $sl.Count + $so.Count -lt $max) { $ix = Index-Radky $koren }
+      if ($ix) {
+        $sl = New-Object Collections.ArrayList; $so = New-Object Collections.ArrayList; $zkr = $false
+        foreach ($p in (Index-Pod $ix (Rel-Cesta $koren $rel))) {
+          if ($sl.Count + $so.Count -ge $max) { $zkr = $true; break }
+          if ($p[0] -eq 'd') { [void]$sl.Add($p[3]) } else { [void]$so.Add([ordered]@{ cesta = $p[3]; velikost = $p[1]; zmeneno = ([DateTime]::new($p[2]).ToString('s')) }) }
+        }
+        $o.index = $ix.cas.ToLocalTime().ToString('s')
       }
-      $o = [ordered]@{ slozky = @($sl); soubory = @($so) }
+      $o.slozky = @($sl); $o.soubory = @($so)
       if ($zkr) { $o.zkraceno = $true }
       Odpovez $ctx 200 $o
       return 0

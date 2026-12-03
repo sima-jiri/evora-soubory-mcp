@@ -43,7 +43,7 @@ export function sluzbaNastavena(): boolean {
   return !!process.env.SOUBORY_SLUZBA_URL && !!process.env.SOUBORY_SLUZBA_KLIC;
 }
 
-/** Hledání po disku může trvat; služba sama končí po 20 s a vrátí, co našla. */
+/** Hledání po disku může trvat; služba sama končí po 12 s (strom/složky/soubory po 6 s přejdou na index) a vrátí, co našla. */
 const TIMEOUT: Record<Akce, number> = { zdravi: 10_000, vypis: 20_000, strom: 30_000, hledat: 30_000, info: 10_000, soubor: 280_000, slozky: 30_000, soubory: 30_000, nove: 45_000, slozka: 15_000, nahrat: 280_000, presun: 60_000, kos: 60_000 };
 
 export async function volej(akce: Akce, parametry: Record<string, string | number | undefined>, telo?: Uint8Array): Promise<Response> {
@@ -64,7 +64,7 @@ export async function volej(akce: Akce, parametry: Record<string, string | numbe
   } catch (e) {
     if (e instanceof SluzbaError) throw e;
     const timeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-    throw new SluzbaError(timeout ? "Služba na serveru neodpověděla včas. Zkus menší rozsah." : "Služba na serveru neodpovídá (server, tunel nebo úloha v Plánovači).", 504);
+    throw new SluzbaError(timeout ? "Služba na serveru neodpověděla včas. Vyřizuje dotazy po jednom, takže čeká na jiný dlouhý dotaz nebo zrovna běží indexace. Zkus to za chvíli, nebo užší složku." : "Služba na serveru neodpovídá (server, tunel nebo úloha v Plánovači).", 504);
   }
   if (res.status === 403 && (res.headers.get("cf-access-domain") || res.headers.get("cf-mitigated"))) {
     throw new SluzbaError("Cloudflare Access odmítl přístup ke službě (zkontroluj CF_ACCESS_CLIENT_ID a CF_ACCESS_CLIENT_SECRET).", 502);
@@ -122,6 +122,8 @@ export interface UzelStromu {
 export interface Strom {
   koren: UzelStromu;
   zkraceno?: boolean;
+  /** Spočítané z nočního indexu z tohoto času. */
+  index?: string;
 }
 export interface Nalez {
   cesta: string;
@@ -139,11 +141,13 @@ export interface Hledani {
 export interface Slozky {
   slozky: { cesta: string; zmeneno?: string }[];
   zkraceno?: boolean;
+  index?: string;
 }
 export interface SouboryPod {
   slozky: string[];
   soubory: { cesta: string; velikost: number; zmeneno?: string }[];
   zkraceno?: boolean;
+  index?: string;
 }
 export interface Nove {
   soubory: { cesta: string; velikost: number; zmeneno?: string }[];
