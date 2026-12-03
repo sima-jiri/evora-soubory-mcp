@@ -1,10 +1,10 @@
 # Stav
 
-3. 12. 2026: Verze 1 jen pro čtení je napsaná a otestovaná proti mockované službě (51 testů). Konektor vidí 10 složek sdílení Evora CZ (seznam od Jirky), umí výpis, přehled projektu s počty souborů a prázdnými složkami, hledání podle názvu, čtení PDF/DOCX/XLSX/textu a odkaz ke stažení. Služba pro EVORASERVER (`server/soubory`) je napsaná podle osvědčené služby příloh Pohody, ale ještě neběžela na serveru.
+3. 12. 2026: Verze 1 (čtení) běží: služba na EVORASERVERu (port 462, 12/12 testů), hostname `soubory.evora-api.app` za Cloudflare Access, Entra aplikace, Vercel `evora-soubory-mcp.vercel.app`, konektor připojený v Claude.
 
-Ještě není nasazeno: instalace služby, hostname `soubory.evora-api.app` v tunelu, registrace v Entra, projekt na Vercelu. Postup je v docs/NASTAVENI.md.
+3. 12. 2026: Verze 2 (zápis) napsaná a otestovaná proti mockované službě (72 testů), na serveru ještě neběží. Jirka chtěl zakládání, přesouvání a mazání (mazání vědomě jako riziko). Řešení: všechno dvoukrokově (náhled → „ano“ → `soubory_potvrdit_zapis`), nic se nepřepisuje, „smazat“ = přesun do `_Koš` v téže složce. Nahrávání z přílohy e-mailu nebo SharePointu přes Graph (do 95 MB), malé soubory base64. Zapnutí: docs/NASTAVENI.md krok 6 (nová služba, Graph oprávnění Files.Read.All + Mail.Read.Shared, `SOUBORY_READ_ONLY=false`, `WRITE_USERS`).
 
-Další krok po zprovoznění čtení: s Jirkou projít strukturu 100-Obchod a optimalizovat šablonu projektu (dnes obchodníci dávají vše do jedné složky a prázdné podsložky se musí proklikávat). Pak verze 2: zakládání projektu ze šablony, nové složky a nahrávání podkladů (i velkých, přímo na server) přes náhled a potvrzení, převzetí příloh z e-mailu a OneDrivu. Účtárna (040-Uctarna) má zápis taky: Jirka tam chce nahrávat výpisy z e-mailu (3. 12. 2026); zapisovat tam smí jen ten, kdo je v `SOUBORY_OMEZENE_USERS` i ve `WRITE_USERS`.
+Další: analýza struktury (Jirka 3. 12.: chytré hledání „najdi projekt X“, „najdi podepsanou smlouvu k projektu X“, návrh optimalizace) – dokument v projektu. Šablona projektu v `SABLONA_PROJEKTU` (`lib/soubory/zapis.ts`) se upraví podle výsledku.
 
 ## Zadání v2: výpisy Raiffeisenbank do Účtárny (Jirka 3. 12. 2026)
 - Cíl: `040-Uctarna\BANKY\RB`. PDF výpisy do `VÝPISY PDF`, datové výpisy `.gpc` do `DATOVÉ VÝPISY`. Další podsložka `PŘÍKAZY K ÚHRADĚ` se nepoužívá.

@@ -1,5 +1,5 @@
 ﻿<#
-  Služba soubory pro Evora Soubory MCP (EVORASERVER). Verze jen pro čtení.
+  Služba soubory pro Evora Soubory MCP (EVORASERVER). Verze 2: čtení a bezpečný zápis.
 
   Odpovídá jen požadavkům z tohoto počítače (cloudflared) - zvenku je dostupná výhradně přes Cloudflare Tunnel
   s Access (servisní token) a navíc vyžaduje sdílený klíč v hlavičce X-Soubory-Klic.
@@ -13,12 +13,16 @@
         GET /hledat?koren&cesta&dotaz&typ&max      hledání podle názvu (všechna slova, bez diakritiky)
         GET /info?koren&cesta                      typ, velikost, datum změny
         GET /soubor?koren&cesta                    obsah souboru
-  Neumí: zápis, mazání, přepis, přesun, přejmenování. Cokoli mimo povolené kořeny.
+        POST /slozka?koren&cesta                   nová složka (existující = chyba 409)
+        POST /nahrat?koren&cesta                   nový soubor z těla požadavku (existující = 409, nikdy nepřepíše)
+        POST /presun?koren&cesta&cilKoren&cilCesta přesun nebo přejmenování (cíl nesmí existovat)
+        POST /kos?koren&cesta                      smazání = přesun do složky _Koš v témže kořeni (obnovit jde přesunem zpět)
+  Neumí: trvalé mazání, přepis, nic mimo povolené kořeny. Metodu DELETE ani PUT nepřijme.
 
   Log: log\RRRR-MM.log - čas, metoda, akce, kořen, stav, velikost. Bez cest, názvů souborů a obsahu.
 #>
 $ErrorActionPreference = 'Stop'
-$Verze = '1.0.0'
+$Verze = '2.0.0'
 $Adresar = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $Nastaveni = Get-Content -Raw -Encoding UTF8 (Join-Path $Adresar 'nastaveni.json') | ConvertFrom-Json
@@ -34,6 +38,9 @@ if ($Klic.Length -lt 32) { throw 'Klíč v klic.txt musí mít aspoň 32 znaků.
 $MaxPolozek = 20000        # strom a hledání projdou nejvýš tolik položek
 $MaxSekund = 20            # ... a nejdéle tolik sekund, pak vrátí, co mají (zkraceno)
 $Ignorovat = @('thumbs.db', 'desktop.ini', '.ds_store')
+$Kos = '_Koš'              # koš v každém kořeni; konektor nikdy nic nemaže trvale
+$MaxNahrani = 100MB        # Cloudflare stejně víc v jednom požadavku nepustí
+$Zapisove = @('slozka', 'nahrat', 'presun', 'kos')
 
 $LogDir = Join-Path $Adresar 'log'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -98,6 +105,25 @@ function Over-Cestu([string]$koren, [string]$rel) {
 function Slozka([string]$abs) {
   if (-not (Test-Path -LiteralPath $abs -PathType Container)) { throw [ChybaPozadavku]::new(404, 'Složka neexistuje.') }
   return New-Object IO.DirectoryInfo $abs
+}
+
+# Relativní cesta uvnitř kořene (z ověřené absolutní cesty).
+function Relativni([string]$koren, [string]$abs) { return $abs.Substring($Koreny[$koren].Length).TrimStart('\') }
+function Je-Koren([string]$koren, [string]$abs) { return ($abs.TrimEnd('\') -eq $Koreny[$koren]) }
+function V-Kosi([string]$koren, [string]$abs) { return ((Relativni $koren $abs).Split('\')[0] -eq $Kos) }
+function Nadrazena-Musi-Existovat([string]$abs) {
+  $nad = [IO.Path]::GetDirectoryName($abs)
+  if (-not (Test-Path -LiteralPath $nad -PathType Container)) { throw [ChybaPozadavku]::new(404, 'Cílová složka neexistuje.') }
+}
+function Presun([string]$z, [string]$na) {
+  if (Test-Path -LiteralPath $na) { throw [ChybaPozadavku]::new(409, 'Cíl už existuje, nic nepřepisuji.') }
+  if (Test-Path -LiteralPath $z -PathType Container) {
+    if ($na.StartsWith($z.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw [ChybaPozadavku]::new(400, 'Složku nejde přesunout do ní samotné.') }
+    if ([IO.Path]::GetPathRoot($z) -ne [IO.Path]::GetPathRoot($na)) { throw [ChybaPozadavku]::new(400, 'Složku nejde přesunout na jiný disk.') }
+    [IO.Directory]::Move($z, $na)
+  } else {
+    [IO.File]::Move($z, $na)
+  }
 }
 
 function Bez-Diakritiky([string]$s) {
@@ -172,7 +198,12 @@ function Obsluz($ctx) {
   $klicPozadavku = $req.Headers['X-Soubory-Klic']
   if (-not $klicPozadavku -or -not (Stejne $klicPozadavku $Klic)) { throw [ChybaPozadavku]::new(401, 'Neplatný klíč.') }
   $akce = $req.Url.AbsolutePath.Trim('/').ToLowerInvariant()
-  if ($req.HttpMethod.ToUpperInvariant() -ne 'GET') { throw [ChybaPozadavku]::new(405, 'Služba je jen pro čtení. Zápis, mazání ani přepis neumí.') }
+  $metoda = $req.HttpMethod.ToUpperInvariant()
+  if ($Zapisove -contains $akce) {
+    if ($metoda -ne 'POST') { throw [ChybaPozadavku]::new(405, 'Zápis jen metodou POST.') }
+  } elseif ($metoda -ne 'GET') {
+    throw [ChybaPozadavku]::new(405, 'Metoda není povolená. Trvalé mazání ani přepis služba neumí.')
+  }
   $koren = Parametr $req 'koren'
   $rel = Parametr $req 'cesta'
 
@@ -279,6 +310,75 @@ function Obsluz($ctx) {
         return $fs.Length
       } finally { $fs.Dispose() }
     }
+    'slozka' {
+      $abs = Over-Cestu $koren $rel
+      if (Je-Koren $koren $abs) { throw [ChybaPozadavku]::new(400, 'Zadej název nové složky.') }
+      if (V-Kosi $koren $abs) { throw [ChybaPozadavku]::new(400, 'Do koše se nic nezakládá.') }
+      if (Test-Path -LiteralPath $abs) { throw [ChybaPozadavku]::new(409, 'Složka nebo soubor s tímto názvem už existuje.') }
+      [void][IO.Directory]::CreateDirectory($abs)
+      Odpovez $ctx 201 ([ordered]@{ ok = $true })
+      return 0
+    }
+    'nahrat' {
+      $abs = Over-Cestu $koren $rel
+      if (Je-Koren $koren $abs) { throw [ChybaPozadavku]::new(400, 'Zadej název souboru.') }
+      if (V-Kosi $koren $abs) { throw [ChybaPozadavku]::new(400, 'Do koše se nic nenahrává.') }
+      Nadrazena-Musi-Existovat $abs
+      if (Test-Path -LiteralPath $abs) { throw [ChybaPozadavku]::new(409, 'Soubor s tímto názvem už existuje, nepřepisuji.') }
+      $delka = $req.ContentLength64
+      if ($delka -le 0) { throw [ChybaPozadavku]::new(400, 'Soubor je prázdný nebo chybí jeho délka.') }
+      if ($delka -gt $MaxNahrani) { throw [ChybaPozadavku]::new(413, 'Soubor je větší než 100 MB.') }
+      # Nejdřív do dočasného souboru (~$ se nikde nevypisuje), až celý dorazí, přejmenovat. File.Move nikdy nepřepíše.
+      $tmp = Join-Path ([IO.Path]::GetDirectoryName($abs)) ('~$mcp-' + [guid]::NewGuid().ToString('N') + '.part')
+      $hotovo = $false
+      try {
+        $fs = New-Object IO.FileStream($tmp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        $zapsano = [int64]0
+        try {
+          $buf = New-Object byte[] 1048576
+          while (($n = $req.InputStream.Read($buf, 0, $buf.Length)) -gt 0) {
+            $zapsano += $n
+            if ($zapsano -gt $delka) { throw [ChybaPozadavku]::new(400, 'Soubor je delší, než bylo ohlášeno.') }
+            $fs.Write($buf, 0, $n)
+          }
+        } finally { $fs.Dispose() }
+        if ($zapsano -ne $delka) { throw [ChybaPozadavku]::new(400, 'Soubor nedorazil celý.') }
+        if (Test-Path -LiteralPath $abs) { throw [ChybaPozadavku]::new(409, 'Soubor s tímto názvem už mezitím někdo uložil, nepřepisuji.') }
+        [IO.File]::Move($tmp, $abs)
+        $hotovo = $true
+      } finally {
+        # Maže se jen vlastní nedokončený dočasný soubor této služby, nikdy nic jiného.
+        if (-not $hotovo -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+      }
+      Odpovez $ctx 201 ([ordered]@{ ok = $true; velikost = $zapsano })
+      return $zapsano
+    }
+    'presun' {
+      $z = Over-Cestu $koren $rel
+      if (Je-Koren $koren $z) { throw [ChybaPozadavku]::new(400, 'Celou povolenou složku přesouvat nejde.') }
+      if (-not (Test-Path -LiteralPath $z)) { throw [ChybaPozadavku]::new(404, 'Soubor ani složka neexistuje.') }
+      $cilKoren = Parametr $req 'cilKoren'
+      if (-not $cilKoren) { $cilKoren = $koren }
+      $na = Over-Cestu $cilKoren (Parametr $req 'cilCesta')
+      if (Je-Koren $cilKoren $na) { throw [ChybaPozadavku]::new(400, 'Zadej cíl včetně názvu.') }
+      if (V-Kosi $cilKoren $na) { throw [ChybaPozadavku]::new(400, 'Do koše jen přes smazání.') }
+      Nadrazena-Musi-Existovat $na
+      Presun $z $na
+      Odpovez $ctx 200 ([ordered]@{ ok = $true })
+      return 0
+    }
+    'kos' {
+      $z = Over-Cestu $koren $rel
+      if (Je-Koren $koren $z) { throw [ChybaPozadavku]::new(400, 'Celou povolenou složku smazat nejde.') }
+      if (V-Kosi $koren $z) { throw [ChybaPozadavku]::new(400, 'Položka už je v koši. Trvale maže jen člověk.') }
+      if (-not (Test-Path -LiteralPath $z)) { throw [ChybaPozadavku]::new(404, 'Soubor ani složka neexistuje.') }
+      $kosRel = $Kos + '\' + (Get-Date -Format 'yyyy-MM-dd HHmmss') + '\' + (Relativni $koren $z)
+      $na = Over-Cestu $koren $kosRel
+      [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($na))
+      Presun $z $na
+      Odpovez $ctx 200 ([ordered]@{ ok = $true; kos = $kosRel })
+      return 0
+    }
   }
   throw [ChybaPozadavku]::new(404, 'Neznámá operace.')
 }
@@ -301,6 +401,12 @@ try {
     } catch [ChybaPozadavku] {
       $stav = $_.Exception.Stav
       try { Odpovez $ctx $stav @{ chyba = $_.Exception.Message } } catch {}
+    } catch [UnauthorizedAccessException] {
+      $stav = 403
+      try { Odpovez $ctx 403 @{ chyba = 'Služba do tohoto místa nemá právo zapisovat.' } } catch {}
+    } catch [IO.IOException] {
+      $stav = 409
+      try { Odpovez $ctx 409 @{ chyba = 'Soubor nebo složku teď nejde změnit: je otevřená, cíl už existuje, nebo je cesta moc dlouhá.' } } catch {}
     } catch {
       $stav = 500
       Zapis-Log ("chyba " + $_.Exception.GetType().Name)

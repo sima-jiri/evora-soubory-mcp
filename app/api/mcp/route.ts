@@ -45,6 +45,7 @@ const authed = (req: Request) =>
   })(req);
 
 // Služba na serveru: klient má vlastní timeout na jeden požadavek (hledání až 25 s).
-export const maxDuration = 120;
+/** Nahrání velkého souboru z M365 na server (až 95 MB) může trvat déle. */
+export const maxDuration = 300;
 
 export { authed as GET, authed as POST, authed as DELETE };

@@ -10,7 +10,8 @@
  *   SOUBORY_SLUZBA_KLIC   sdílený klíč služby (Sensitive, ≥ 32 znaků; na serveru v klic.txt)
  *   CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET   servisní token Cloudflare Access (Sensitive)
  *
- * Klient zná jen GET (verze pro čtení). Mazání služba neumí a konektor ho nikdy nepošle.
+ * Čtení jde přes GET, zápis (v2) jen přes POST na čtyři akce: nová složka, nahrání nového souboru, přesun a koš.
+ * Trvalé mazání ani přepis služba neumí a konektor je nikdy nepošle; „smazat“ = přesun do _Koš v témže kořeni.
  */
 export class SluzbaError extends Error {
   constructor(
@@ -21,8 +22,13 @@ export class SluzbaError extends Error {
   }
 }
 
-const POVOLENE_AKCE = ["zdravi", "vypis", "strom", "hledat", "info", "soubor"] as const;
-export type Akce = (typeof POVOLENE_AKCE)[number];
+const CTENI = ["zdravi", "vypis", "strom", "hledat", "info", "soubor"] as const;
+const ZAPIS = ["slozka", "nahrat", "presun", "kos"] as const;
+const POVOLENE_AKCE: readonly string[] = [...CTENI, ...ZAPIS];
+export type AkceCteni = (typeof CTENI)[number];
+export type AkceZapisu = (typeof ZAPIS)[number];
+export type Akce = AkceCteni | AkceZapisu;
+const jeZapis = (a: Akce): a is AkceZapisu => (ZAPIS as readonly string[]).includes(a);
 
 function sluzba(): { url: string; klic: string } {
   const url = process.env.SOUBORY_SLUZBA_URL?.replace(/\/+$/, "");
@@ -38,9 +44,9 @@ export function sluzbaNastavena(): boolean {
 }
 
 /** Hledání po disku může trvat; služba sama končí po 20 s a vrátí, co našla. */
-const TIMEOUT: Record<Akce, number> = { zdravi: 10_000, vypis: 20_000, strom: 30_000, hledat: 30_000, info: 10_000, soubor: 280_000 };
+const TIMEOUT: Record<Akce, number> = { zdravi: 10_000, vypis: 20_000, strom: 30_000, hledat: 30_000, info: 10_000, soubor: 280_000, slozka: 15_000, nahrat: 280_000, presun: 60_000, kos: 60_000 };
 
-export async function volej(akce: Akce, parametry: Record<string, string | number | undefined>): Promise<Response> {
+export async function volej(akce: Akce, parametry: Record<string, string | number | undefined>, telo?: Uint8Array): Promise<Response> {
   if (!POVOLENE_AKCE.includes(akce)) throw new SluzbaError("Nepovolená operace.", 400);
   const { url, klic } = sluzba();
   const u = new URL(`${url}/${akce}`);
@@ -52,8 +58,11 @@ export async function volej(akce: Akce, parametry: Record<string, string | numbe
   }
   let res: Response;
   try {
-    res = await fetch(u, { method: "GET", headers: h, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT[akce]) });
+    if (telo && akce !== "nahrat") throw new SluzbaError("Nepovolená operace.", 400);
+    if (telo) h["content-type"] = "application/octet-stream";
+    res = await fetch(u, { method: jeZapis(akce) ? "POST" : "GET", headers: h, body: telo as BodyInit | undefined, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT[akce]) });
   } catch (e) {
+    if (e instanceof SluzbaError) throw e;
     const timeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
     throw new SluzbaError(timeout ? "Služba na serveru neodpověděla včas. Zkus menší rozsah." : "Služba na serveru neodpovídá (server, tunel nebo úloha v Plánovači).", 504);
   }
@@ -74,8 +83,8 @@ export async function volej(akce: Akce, parametry: Record<string, string | numbe
   return res;
 }
 
-export async function volejJson<T>(akce: Exclude<Akce, "soubor">, parametry: Record<string, string | number | undefined>): Promise<T> {
-  const res = await volej(akce, parametry);
+export async function volejJson<T>(akce: Exclude<Akce, "soubor">, parametry: Record<string, string | number | undefined>, telo?: Uint8Array): Promise<T> {
+  const res = await volej(akce, parametry, telo);
   try {
     return (await res.json()) as T;
   } catch {
@@ -134,4 +143,14 @@ export interface Zdravi {
   ok: boolean;
   verze: string;
   koreny: { id: string; existuje: boolean }[];
+}
+
+/** Info, nebo null když položka neexistuje (404). */
+export async function infoNeboNic(koren: string, cesta: string): Promise<Info | null> {
+  try {
+    return await volejJson<Info>("info", { koren, cesta });
+  } catch (e) {
+    if (e instanceof SluzbaError && e.status === 404) return null;
+    throw e;
+  }
 }

@@ -1,5 +1,5 @@
 ﻿<#
-  Místní test služby soubory (spouštěj na EVORASERVERu jako správce). Jen čte, nic nevytváří ani nemění.
+  Místní test služby soubory (spouštěj na EVORASERVERu jako správce). Nic nevytváří ani nemění: zápisové testy jen ověří, že služba odmítne neplatný požadavek.
 #>
 $ErrorActionPreference = 'Stop'
 $Adresar = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -27,6 +27,10 @@ Over 'absolutní cesta odmítnuta' { Invoke-WebRequest -UseBasicParsing ("$url/v
 Over 'neznámá složka odmítnuta' { Invoke-WebRequest -UseBasicParsing ("$url/vypis?" + (Q 'pohoda' '')) -Headers $h } 403
 Over 'neexistující soubor' { Invoke-WebRequest -UseBasicParsing ("$url/soubor?" + (Q $koren 'neexistuje-test-konektoru.pdf')) -Headers $h } 404
 Over 'zápis neexistuje' { Invoke-WebRequest -UseBasicParsing -Method Put ("$url/soubor?" + (Q $koren 'x.pdf')) -Headers $h -Body 'x' } 405
+Over 'zápis mimo povolené složky odmítnut' { Invoke-WebRequest -UseBasicParsing -Method Post ("$url/slozka?" + (Q 'pohoda' 'x')) -Headers $h } 403
+Over 'zápis s .. odmítnut' { Invoke-WebRequest -UseBasicParsing -Method Post ("$url/slozka?" + (Q $koren '..\x')) -Headers $h } 400
+Over 'smazání celé složky odmítnuto' { Invoke-WebRequest -UseBasicParsing -Method Post ("$url/kos?" + (Q $koren '')) -Headers $h } 400
+Over 'zápis metodou GET odmítnut' { Invoke-WebRequest -UseBasicParsing ("$url/kos?" + (Q $koren 'x.pdf')) -Headers $h } 405
 Over 'mazání neexistuje' { Invoke-WebRequest -UseBasicParsing -Method Delete ("$url/soubor?" + (Q $koren 'x.pdf')) -Headers $h } 405
 Write-Host ""
 if ($chyb) { Write-Host "Výsledek: $ok OK, $chyb CHYB - pošli Claudovi screenshot." -ForegroundColor Red } else { Write-Host "Výsledek: všech $ok testů OK." -ForegroundColor Green }

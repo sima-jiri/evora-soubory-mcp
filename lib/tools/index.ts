@@ -4,11 +4,12 @@ import { checkRateLimit } from "../rateLimit";
 import { registerSouboryTools } from "./soubory";
 import { registerSystemTools } from "./system";
 import type { ToolModule } from "./types";
+import { registerZapisTools } from "./zapis";
 
 /**
  * Seznam modulů nástrojů. Další moduly se přidávají sem.
  */
-const modules: ToolModule[] = [registerSystemTools, registerSouboryTools];
+const modules: ToolModule[] = [registerSystemTools, registerSouboryTools, registerZapisTools];
 
 type ToolResult = { isError?: boolean; content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] };
 type AnyCallback = (args: unknown, ctx: ServerContext) => Promise<ToolResult> | ToolResult;

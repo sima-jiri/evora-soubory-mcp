@@ -1,6 +1,6 @@
 # Nastavení a první spuštění
 
-Verze 1 je jen pro čtení. Postup má pět kroků, celkem asi 30 minut. Kroky 1 a 2 jsou na EVORASERVERu a v Cloudflare, stejně jako u služby příloh Pohody.
+Postup má pět kroků (čtení) a krok 6 pro zapnutí zápisu, celkem asi 30 minut. Kroky 1 a 2 jsou na EVORASERVERu a v Cloudflare, stejně jako u služby příloh Pohody.
 
 ## Krok 1 – Služba na EVORASERVERu
 
@@ -22,7 +22,7 @@ Verze 1 je jen pro čtení. Postup má pět kroků, celkem asi 30 minut. Kroky 1
    4. vytvoří klíč,
    5. založí úlohu **Evora soubory MCP** v Plánovači úloh (účet SYSTEM, při startu a hlídání každých 5 minut),
    6. spustí test, který jen čte.
-6. Konec výpisu má být **„Výsledek: všech 12 testů OK.“** Když je něco červeně, pošli Claudovi screenshot.
+6. Konec výpisu má být **„Výsledek: všech 16 testů OK.“** Když je něco červeně, pošli Claudovi screenshot.
 7. Pod tím je **NOVÝ KLÍČ SLUŽBY**. Ulož ho do správce hesel jako „Soubory služba“. Do chatu ho nepiš.
 
 > Když u kroku 2 něco hlásí **CHYBÍ**, podívej se na V:, jak se složka přesně jmenuje, oprav ji v `C:\EvoraMCP\soubory-sluzba\nastaveni.json` a řekni Claudovi, ať upraví i konektor.
@@ -80,11 +80,22 @@ Verze 1 je jen pro čtení. Postup má pět kroků, celkem asi 30 minut. Kroky 1
 | 6 | „Přečti mi tu nabídku.“ | text PDF nebo Wordu |
 | 7 | „Dej mi odkaz na výkres …“ | odkaz na 15 minut, DWG se stáhne |
 
+## Krok 6 – Zapnutí zápisu (verze 2)
+
+1. **Služba:** na EVORASERVERu nahraj nové `soubory-sluzba.ps1` a `test-sluzby.ps1` do `C:\Instalace\soubory-sluzba` (Odblokovat) a jako správce spusť znovu `instalace.ps1`. Port, klíč i nastavení zůstanou. Konec výpisu: **všech 16 testů OK** (zápisové testy jen ověří, že služba odmítne neplatný požadavek, nic nevytvoří).
+2. **Entra** (aplikace Evora Soubory MCP) → Oprávnění API → Přidat oprávnění → Microsoft Graph → Delegovaná: **Files.Read.All** a **Mail.Read.Shared** → Udělit souhlas správce. Potřeba jen pro nahrávání z e-mailu a SharePointu/OneDrivu.
+3. **Vercel** → Environment Variables: `SOUBORY_READ_ONLY=false`, `WRITE_USERS=sima@evora.cz` (kdo smí zapisovat) → Redeploy.
+4. **Claude:** v Nastavení → Konektory u Evora Soubory odpojit a znovu připojit (nové nástroje a oprávnění).
+5. **Test:** „Založ složku Test MCP v 300-Realizace“ → náhled → „ano“ → „Smaž složku Test MCP“ → náhled → „ano“ → složka je v `300-Realizace\_Koš\…`.
+
+Koš `_Koš` v každé složce vysypává jen člověk ručně (trvale smazat ve Windows). Obnovit: „Vrať … z koše“ (přesun).
+
 ## Správa
 
 - **Zastavit:** Plánovač úloh → **Evora soubory MCP** → Ukončit a Zakázat. Konektor pak hlásí, že služba neodpovídá.
 - **Aktualizace:** nové soubory do `C:\Instalace\soubory-sluzba` a znovu `instalace.ps1`. Klíč ani nastavení se nemění.
 - **Nový klíč:** smaž `C:\EvoraMCP\soubory-sluzba\klic.txt`, spusť `instalace.ps1`, nový klíč dej do Vercelu a Redeploy.
 - **Přidat složku:** doplnit do `nastaveni.json` na serveru (pak restart úlohy) i do `lib/soubory/koreny.ts`.
-- **Log:** `C:\EvoraMCP\soubory-sluzba\log\RRRR-MM.log` (čas, operace, složka, výsledek; bez názvů souborů).
+- **Log:** `C:\EvoraMCP\soubory-sluzba\log\RRRR-MM.log` (čas, operace, složka, výsledek; bez názvů souborů). Kdo co zapsal, je v auditu konektoru (Redis stream `audit`, `zapis:druh`).
+- **Vypnout zápis hned:** ve Vercelu `SOUBORY_READ_ONLY=true` → Redeploy (čtení dál funguje).
 - **Odebrat přístup:** člověku smazat e-mail z `ALLOWED_USERS` a Redeploy; celému konektoru vypnout úlohu nebo smazat hostname v tunelu.

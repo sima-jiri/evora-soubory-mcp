@@ -7,7 +7,7 @@ import { config } from "../config";
  * ze sdílení „Evora CZ“). Konektor posílá vždy jen dvojici id + relativní cesta, nikdy absolutní cestu.
  *
  * Seznam složek dodal Jirka 3. 12. 2026. Práva jsou výchozí návrh:
- *  - `zapis` – smí se zakládat složky a nahrávat soubory (zatím vypnuté pro všechny, SOUBORY_READ_ONLY),
+ *  - `zapis` – smí se zakládat, nahrávat, přesouvat a mazat do koše (jen WRITE_USERS a SOUBORY_READ_ONLY=false),
  *  - `omezeno` – vidí jen uživatelé z SOUBORY_OMEZENE_USERS (Účtárna).
  * Přepsat jde celé JSONem v SOUBORY_KORENY (stejný tvar jako VYCHOZI).
  */

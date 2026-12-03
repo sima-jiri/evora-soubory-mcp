@@ -1,9 +1,10 @@
 # Evora Soubory MCP
 
 Vzdálený MCP server, který Claudovi zpřístupňuje **povolené složky na firemním serveru** Evora CZ
-(sdílení `\\evoraserver.evora.local\Evora CZ`, na počítačích disk V:). Verze 1 je **jen pro čtení**:
-výpis složek, přehled projektu s počty souborů a prázdnými složkami, hledání podle názvu, čtení PDF/Word/Excel/textu
-a jednorázový odkaz ke stažení. Zakládání projektů a nahrávání podkladů přijde ve verzi 2 (náhled + potvrzení).
+(sdílení `\\evoraserver.evora.local\Evora CZ`, na počítačích disk V:). Čtení: výpis složek, přehled projektu
+s počty souborů a prázdnými složkami, hledání podle názvu, čtení PDF/Word/Excel/textu a jednorázový odkaz ke stažení.
+Verze 2 přidává zápis (vždy náhled + potvrzení): nová složka, projekt ze šablony, nahrání souboru z M365 (příloha e-mailu,
+SharePoint/OneDrive) nebo z chatu, přesun/přejmenování a smazání do koše `_Koš`. Nic se nepřepisuje ani trvale nemaže.
 
 ```
 Claude ──HTTPS/OAuth (Entra)──▶ Vercel (Next.js, /api/mcp)
@@ -14,7 +15,7 @@ Claude ──HTTPS/OAuth (Entra)──▶ Vercel (Next.js, /api/mcp)
 - Základ (OAuth 2.1 server s identitou z Microsoft Entra ID, `ALLOWED_USERS`/`WRITE_USERS`, audit, rate limit) je převzatý z `sima-jiri/evora-teamup-mcp`. Služba na serveru vychází ze služby příloh v `sima-jiri/evora-pohoda-mcp` a jede přes stejný tunel a Cloudflare Access.
 - **Dvě nezávislé vrstvy kontroly cest:** konektor (`lib/soubory/cesta.ts`) i služba (`Over-Cestu`) odmítnou `..`, disk, UNC, alternativní datové proudy, rezervované názvy Windows a cestu přes junction nebo symlink. Na server jde jen id kořene a relativní cesta; absolutní cestu zná jen služba.
 - **Allowlist kořenů:** `lib/soubory/koreny.ts` (konektor) a `nastaveni.json` (služba). Co v nich není, konektor nevidí.
-- Služba v1 přijme jen `GET`. Zápis, mazání, přepis ani přesun neumí.
+- Služba čte přes `GET`, zapisuje jen `POST` na `slozka`, `nahrat`, `presun`, `kos`. Přepis ani trvalé mazání neumí.
 
 ## Nástroje
 
@@ -29,6 +30,13 @@ Claude ──HTTPS/OAuth (Entra)──▶ Vercel (Next.js, /api/mcp)
 | `soubory_precist` | text z PDF, DOCX, XLSX a textových souborů, obrázky jako obrázek; bez OCR, do 15 MB |
 | `soubory_odkaz` | jednorázový odkaz `/api/soubor/{lístek}` na 15 minut; PDF a obrázky se otevřou, ostatní se stáhne |
 
+| `soubory_pripravit_slozku` | nová složka (i s chybějícími nadřazenými) |
+| `soubory_pripravit_projekt` | nový projekt ve `100-Obchod\<rok>` se šablonou podsložek |
+| `soubory_pripravit_nahrani` | nový soubor z přílohy e-mailu nebo SharePointu/OneDrivu (do 95 MB), malý i z chatu (base64, 3 MB); výpisy RB s kontrolou `Načtené` |
+| `soubory_pripravit_presun` | přesun, přejmenování, obnovení z koše; cíl nesmí existovat |
+| `soubory_pripravit_smazani` | přesun do `_Koš\<datum čas>\<původní cesta>` v téže složce |
+| `soubory_potvrdit_zapis`, `soubory_zrusit_zapis` | provedení (po „ano“ v nové zprávě, nejdřív 15 s po náhledu) nebo zrušení lístku |
+
 Cestu jde zadat jako `slozka` + `cesta` (`100-Obchod` + `Novák\01 POPTÁVKA`) nebo jednou cestou, jak ji uživatel vloží:
 `V:\100-Obchod\Novák`, `Y:\Evora CZ\100-Obchod\Novák`, `\\evoraserver.evora.local\Evora CZ\100-Obchod\Novák`.
 
@@ -36,13 +44,13 @@ Cestu jde zadat jako `slozka` + `cesta` (`100-Obchod` + `Novák\01 POPTÁVKA`) n
 
 | id | Složka | Právo (návrh) |
 |---|---|---|
-| `ecz-uctarna` | 040-Uctarna | čtení + zápis (v2, nahrávání výpisů z e-mailu), jen `SOUBORY_OMEZENE_USERS` |
-| `ecz-obchod` | 100-Obchod | čtení + zápis (v2), zde se zakládají projekty |
+| `ecz-uctarna` | 040-Uctarna | čtení + zápis (výpisy z e-mailu), jen `SOUBORY_OMEZENE_USERS` |
+| `ecz-obchod` | 100-Obchod | čtení + zápis, zde se zakládají projekty |
 | `ecz-logistika` | 200-Logistika | jen čtení |
 | `ecz-sklad` | 210-Sklad | jen čtení |
-| `ecz-realizace` | 300-Realizace | čtení + zápis (v2) |
-| `ecz-servis` | 400-Servis | čtení + zápis (v2) |
-| `ecz-dodavatele` | 500-Dodavatele | čtení + zápis (v2) |
+| `ecz-realizace` | 300-Realizace | čtení + zápis |
+| `ecz-servis` | 400-Servis | čtení + zápis |
+| `ecz-dodavatele` | 500-Dodavatele | čtení + zápis |
 | `ecz-marketing` | 600-Marketing | jen čtení |
 | `ecz-studijni` | 800-Studijni Materialy | jen čtení |
 | `ecz-verejne` | 900-Verejne | jen čtení |
@@ -58,12 +66,12 @@ Postup krok za krokem: **[docs/NASTAVENI.md](docs/NASTAVENI.md)**.
 | Proměnná | Obsah |
 |---|---|
 | `PUBLIC_BASE_URL` | `https://evora-soubory-mcp.vercel.app` |
-| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | registrace aplikace Evora Soubory MCP |
+| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | registrace aplikace Evora Soubory MCP (pro nahrání z M365 delegovaná oprávnění Files.Read.All a Mail.Read.Shared se souhlasem správce) |
 | `JWT_SIGNING_KEY` | náhodný řetězec ≥ 32 bajtů |
 | `TOKEN_ENC_KEY` | 32 bajtů v base64 (`openssl rand -base64 32`) |
 | `ALLOWED_USERS` | e-maily oddělené čárkou – kdo smí konektor používat |
-| `WRITE_USERS` | e-maily – kdo smí zapisovat (v2) |
-| `SOUBORY_READ_ONLY` | zápis je vypnutý, dokud tu není `false` (v1 zápis nemá) |
+| `WRITE_USERS` | e-maily – kdo smí zapisovat (jen do složek se zápisem; do Účtárny jen pokud je i v `SOUBORY_OMEZENE_USERS`) |
+| `SOUBORY_READ_ONLY` | zápis je vypnutý, dokud tu není `false` |
 | `SOUBORY_OMEZENE_USERS` | e-maily – kdo vidí omezené složky (Účtárna) |
 | `SOUBORY_SLUZBA_URL` | `https://soubory.evora-api.app` |
 | `SOUBORY_SLUZBA_KLIC` | klíč z instalace služby (`klic.txt`) – *Sensitive* |

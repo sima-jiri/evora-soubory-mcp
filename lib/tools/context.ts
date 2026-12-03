@@ -3,7 +3,9 @@ import { ReauthRequiredError } from "../auth/tokenStore";
 import { CestaError } from "../soubory/cesta";
 import { SluzbaError } from "../soubory/client";
 import { KorenError } from "../soubory/koreny";
+import { M365Error } from "../soubory/m365";
 import { CteniError } from "../soubory/text";
+import { ZapisError } from "../soubory/zapis";
 
 /** Přihlášený uživatel z ověřeného tokenu (nastavuje withMcpAuth). */
 export interface ToolUser {
@@ -32,7 +34,7 @@ export function textResult(data: unknown) {
 /** Srozumitelná česká chybová hláška místo výjimky. */
 export function errorResult(e: unknown) {
   let msg: string;
-  if (e instanceof ReauthRequiredError || e instanceof ToolInputError || e instanceof SluzbaError || e instanceof KorenError || e instanceof CestaError || e instanceof CteniError) {
+  if (e instanceof ReauthRequiredError || e instanceof ToolInputError || e instanceof SluzbaError || e instanceof KorenError || e instanceof CestaError || e instanceof CteniError || e instanceof ZapisError || e instanceof M365Error) {
     msg = e.message;
   } else {
     console.error("[tool] neočekávaná chyba", e);
