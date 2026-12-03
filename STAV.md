@@ -8,5 +8,5 @@ Další krok po zprovoznění čtení: s Jirkou projít strukturu 100-Obchod a o
 
 ## Zadání v2: výpisy Raiffeisenbank do Účtárny (Jirka 3. 12. 2026)
 - Cíl: `040-Uctarna\BANKY\RB`. PDF výpisy do `VÝPISY PDF`, datové výpisy `.gpc` do `DATOVÉ VÝPISY`. Další podsložka `PŘÍKAZY K ÚHRADĚ` se nepoužívá.
-- U `.gpc` nejdřív ověřit, že stejný výpis už není v `DATOVÉ VÝPISY\Načtené` (tam Pohoda odkládá načtené výpisy) ani přímo v `DATOVÉ VÝPISY`. Porovnávat podle hlavičky GPC (řádek 074: číslo účtu, pořadové číslo a datum výpisu), ne jen podle názvu souboru. Když už tam je, nenahrávat a říct, kde leží.
+- U `.gpc` nejdřív ověřit, že stejný výpis už není v `DATOVÉ VÝPISY\Načtené` (tam Pohoda odkládá načtené výpisy) ani přímo v `DATOVÉ VÝPISY`. Duplicitu poznávat podle názvu souboru (pokyn Jirky, ne podle hlavičky GPC). Když už tam soubor stejného názvu je, nenahrávat a říct, kde leží.
 - Zdroj: příloha e-mailu ve schránce uživatele (konektor Evora M365), nahrání jen po náhledu a výslovném „ano“, `FileMode.CreateNew`.
