@@ -1,0 +1,89 @@
+﻿<#
+  Instalace služby „soubory“ (Evora Soubory MCP) na EVORASERVER. Spusť v PowerShellu „Spustit jako správce“:
+    powershell -ExecutionPolicy Bypass -File .\instalace.ps1
+  Skript je opakovatelný: při dalším spuštění aktualizuje službu, klíč ani nastavení nepřepíše.
+#>
+$ErrorActionPreference = 'Stop'
+$Cil = 'C:\EvoraMCP\soubory-sluzba'
+$Sdileni = 'Evora CZ'
+$Port = 461
+$Uloha = 'Evora soubory MCP'
+# id kořene → složka ve sdílení Evora CZ (seznam od Jirky 3. 12. 2026; musí sedět s lib/soubory/koreny.ts)
+$Slozky = [ordered]@{
+  'ecz-uctarna'    = '040-Uctarna'
+  'ecz-obchod'     = '100-Obchod'
+  'ecz-logistika'  = '200-Logistika'
+  'ecz-sklad'      = '210-Sklad'
+  'ecz-realizace'  = '300-Realizace'
+  'ecz-servis'     = '400-Servis'
+  'ecz-dodavatele' = '500-Dodavatele'
+  'ecz-marketing'  = '600-Marketing'
+  'ecz-studijni'   = '800-Studijni Materialy'
+  'ecz-verejne'    = '900-Verejne'
+}
+
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+  throw 'Spusť PowerShell jako správce (pravým tlačítkem → Spustit jako správce).'
+}
+
+Write-Host '1/6 Kontrola portu' -ForegroundColor Cyan
+$obsazeno = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+$naseUloha = Get-ScheduledTask -TaskName $Uloha -ErrorAction SilentlyContinue
+if ($obsazeno -and -not $naseUloha) { throw "Port $Port už něco používá. Nic jsem neměnil, napiš Claudovi." }
+
+Write-Host "2/6 Sdílení „$Sdileni“ a povolené složky" -ForegroundColor Cyan
+$share = Get-SmbShare -Name $Sdileni -ErrorAction SilentlyContinue
+if (-not $share) { throw "Na tomhle počítači není sdílení „$Sdileni“. Spouštíš skript na EVORASERVERu?" }
+$Koren = $share.Path.TrimEnd('\')
+Write-Host "   Sdílení je ve složce $Koren"
+$koreny = [ordered]@{}
+foreach ($id in $Slozky.Keys) {
+  $cesta = Join-Path $Koren $Slozky[$id]
+  $koreny[$id] = $cesta
+  if (Test-Path -LiteralPath $cesta -PathType Container) { Write-Host "   OK     $($Slozky[$id])" } else { Write-Host "   CHYBÍ  $($Slozky[$id])  (oprav název v nastaveni.json a řekni Claudovi)" -ForegroundColor Yellow }
+}
+
+Write-Host '3/6 Kopírování služby' -ForegroundColor Cyan
+New-Item -ItemType Directory -Force -Path $Cil | Out-Null
+Copy-Item -Force (Join-Path $PSScriptRoot 'soubory-sluzba.ps1') $Cil
+Copy-Item -Force (Join-Path $PSScriptRoot 'test-sluzby.ps1') $Cil
+$nast = Join-Path $Cil 'nastaveni.json'
+if (-not (Test-Path $nast)) {
+  [ordered]@{ port = $Port; koreny = $koreny } | ConvertTo-Json | Set-Content -Encoding UTF8 $nast
+} else {
+  Write-Host '   nastaveni.json už existuje, nechávám ho beze změny.'
+}
+# Nastavení a službu smí měnit jen SYSTEM a správci.
+icacls $Cil /inheritance:r /grant:r 'SYSTEM:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' | Out-Null
+
+Write-Host '4/6 Klíč služby' -ForegroundColor Cyan
+$klicSoubor = Join-Path $Cil 'klic.txt'
+$novyKlic = $false
+if (-not (Test-Path $klicSoubor)) {
+  $b = New-Object byte[] 36
+  [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+  $klic = [Convert]::ToBase64String($b).Replace('+', 'A').Replace('/', 'B').TrimEnd('=')
+  Set-Content -NoNewline -Encoding ASCII -Path $klicSoubor -Value $klic
+  $novyKlic = $true
+}
+icacls $klicSoubor /inheritance:r /grant:r 'SYSTEM:(R)' '*S-1-5-32-544:(F)' | Out-Null
+
+Write-Host '5/6 Úloha v Plánovači (spuštění při startu a hlídání každých 5 minut)' -ForegroundColor Cyan
+$akce = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Cil\soubory-sluzba.ps1`""
+$start = New-ScheduledTaskTrigger -AtStartup
+$hlidani = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
+$nastaveni = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+$ucet = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+if ($naseUloha) { Stop-ScheduledTask -TaskName $Uloha -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $Uloha -Confirm:$false }
+Register-ScheduledTask -TaskName $Uloha -Action $akce -Trigger $start, $hlidani -Settings $nastaveni -Principal $ucet -Description 'Služba pro Evora Soubory MCP: jen čtení v povolených složkách sdílení Evora CZ, nic nemaže ani nepřepisuje.' | Out-Null
+Start-ScheduledTask -TaskName $Uloha
+Start-Sleep -Seconds 4
+
+Write-Host '6/6 Test' -ForegroundColor Cyan
+& (Join-Path $Cil 'test-sluzby.ps1')
+
+if ($novyKlic) {
+  Write-Host ''
+  Write-Host 'NOVÝ KLÍČ SLUŽBY (ulož do správce hesel a do Vercelu jako SOUBORY_SLUZBA_KLIC, do chatu ho nepiš):' -ForegroundColor Yellow
+  Write-Host (Get-Content -Raw $klicSoubor)
+}
