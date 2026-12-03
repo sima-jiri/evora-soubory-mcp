@@ -36,7 +36,7 @@ Claude ──HTTPS/OAuth (Entra)──▶ Vercel (Next.js, /api/mcp)
 | `soubory_kontrola_projektu` | prázdné složky, volné soubory, vnořená šablona, staré vzory, chybějící smlouva |
 | `soubory_pripravit_slozku` | nová složka (i s chybějícími nadřazenými) |
 | `soubory_pripravit_projekt` | nový projekt ve `100-Obchod\<rok>` se šablonou podsložek |
-| `soubory_pripravit_nahrani` | nový soubor z přílohy e-mailu nebo SharePointu/OneDrivu (do 95 MB), malý i z chatu (base64, 3 MB); výpisy RB s kontrolou `Načtené` |
+| `soubory_pripravit_nahrani` | nový soubor z přílohy e-mailu nebo SharePointu/OneDrivu (do 95 MB), malý i z chatu (base64, 3 MB); výpisy RB s kontrolou `Načtené`, ZIP s `.gpc` se rozbalí |
 | `soubory_pripravit_presun` | přesun, přejmenování, obnovení z koše; cíl nesmí existovat |
 | `soubory_pripravit_smazani` | přesun do `_Koš\<datum čas>\<původní cesta>` v téže složce |
 | `soubory_potvrdit_zapis`, `soubory_zrusit_zapis` | provedení (po „ano“ v nové zprávě, nejdřív 15 s po náhledu) nebo zrušení lístku |

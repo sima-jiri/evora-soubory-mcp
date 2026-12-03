@@ -1,4 +1,5 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { unzipSync } from "fflate";
 import { audit } from "../audit";
 import { canWrite } from "../auth/tokenStore";
 import { kv } from "../kv";
@@ -31,10 +32,74 @@ export const SABLONA_PROJEKTU = ["01 POPTÁVKA", "02 NABÍDKY", "03 OBJEDNÁVKA"
  */
 export const KONTROLY_DUPLICIT = [{ koren: "ecz-uctarna", slozka: "BANKY\\RB\\DATOVÉ VÝPISY", pripony: [".gpc"], take: ["Načtené"] }];
 
+/**
+ * Složky, do kterých se ZIP nenahrává celý, ale rozbalí se z něj jen soubory s danou příponou (pokyn Jirky 3. 12. 2026:
+ * datové výpisy RB chodí e-mailem jako ZIP s .gpc uvnitř). Každý rozbalený soubor prochází stejnou kontrolou
+ * existence a duplicit jako samostatné nahrání.
+ */
+export const ROZBALIT_ZIP = [{ koren: "ecz-uctarna", slozka: "BANKY\\RB\\DATOVÉ VÝPISY", pripony: [".gpc"] }];
+export const ZIP_MAX_SOUBORU = 50;
+export const ZIP_MAX_SOUBOR = 10 * 1024 * 1024;
+export const ZIP_MAX_CELKEM = 50 * 1024 * 1024;
+
+const normCesta = (s: string) => s.normalize("NFC").toLowerCase();
+
+/** Pravidlo rozbalení pro cílovou složku, nebo undefined. */
+export const pravidloZip = (koren: string, slozka: string) => ROZBALIT_ZIP.find((p) => p.koren === koren && normCesta(p.slozka) === normCesta(slozka));
+
+export const otisk = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+
+export interface ZipPolozka {
+  nazev: string;
+  data: Uint8Array;
+}
+
+/**
+ * Soubory s povolenou příponou ze ZIPu (jen název bez cesty v archivu). Hlídá počet a velikost (ZIP bomba),
+ * stejný název dvakrát je chyba. Vrací i názvy, které se vynechaly.
+ */
+export function rozbalZip(zip: Uint8Array, pripony: string[]): { soubory: ZipPolozka[]; vynechano: string[] } {
+  const vynechano: string[] = [];
+  let celkem = 0;
+  let pocet = 0;
+  let soubory: Record<string, Uint8Array>;
+  try {
+    soubory = unzipSync(zip, {
+      filter: (f) => {
+        if (f.name.endsWith("/")) return false;
+        const nazev = f.name.split(/[\\/]/).at(-1) ?? "";
+        if (!pripony.includes(pripona(nazev))) {
+          vynechano.push(nazev);
+          return false;
+        }
+        if (++pocet > ZIP_MAX_SOUBORU) throw new ZapisError(`ZIP má víc než ${ZIP_MAX_SOUBORU} souborů. Nerozbaluji.`);
+        if (f.originalSize > ZIP_MAX_SOUBOR) throw new ZapisError(`Soubor ${nazev} v ZIPu je větší než 10 MB. Nerozbaluji.`);
+        celkem += f.originalSize;
+        if (celkem > ZIP_MAX_CELKEM) throw new ZapisError("Obsah ZIPu je po rozbalení větší než 50 MB. Nerozbaluji.");
+        return true;
+      },
+    });
+  } catch (e) {
+    if (e instanceof ZapisError) throw e;
+    throw new ZapisError("ZIP nejde otevřít (poškozený nebo zaheslovaný).");
+  }
+  const out: ZipPolozka[] = [];
+  const videno = new Set<string>();
+  for (const [jmeno, data] of Object.entries(soubory)) {
+    const nazev = (jmeno.split(/[\\/]/).at(-1) ?? "").normalize("NFC").trim();
+    if (data.length > ZIP_MAX_SOUBOR) throw new ZapisError(`Soubor ${nazev} v ZIPu je větší než 10 MB. Nerozbaluji.`);
+    if (videno.has(nazev.toLowerCase())) throw new ZapisError(`V ZIPu je dvakrát soubor ${nazev}. Nerozbaluji.`);
+    videno.add(nazev.toLowerCase());
+    out.push({ nazev, data });
+  }
+  return { soubory: out.sort((a, b) => a.nazev.localeCompare(b.nazev)), vynechano };
+}
+
 export type Operace =
   | { druh: "slozka"; koren: string; cesta: string }
   | { druh: "projekt"; koren: string; cesta: string; podslozky: string[] }
   | { druh: "nahrani"; koren: string; cesta: string; zdroj?: ZdrojM365 }
+  | { druh: "rozbaleni"; koren: string; slozka: string; zdroj: ZdrojM365; soubory: { nazev: string; otisk: string }[] }
   | { druh: "presun"; koren: string; cesta: string; cilKoren: string; cilCesta: string }
   | { druh: "smazani"; koren: string; cesta: string };
 
@@ -146,6 +211,40 @@ export async function proved(l: Listek, obsah?: Uint8Array): Promise<Vysledek> {
         if (data.length > MAX_NAHRANI) throw new ZapisError("Soubor je větší než 95 MB.");
         const r = await volejJson<{ velikost?: number }>("nahrat", { koren: op.koren, cesta: op.cesta }, data);
         v = { provedeno: true, co: "soubor nahraný", bajtu: r.velikost ?? data.length };
+        break;
+      }
+      case "rozbaleni": {
+        // Stáhnout ZIP znovu a nahrát přesně ty soubory (podle otisku), které byly v náhledu.
+        const pravidlo = pravidloZip(op.koren, op.slozka);
+        if (!pravidlo) throw new ZapisError("Do téhle složky se ZIP nerozbaluje.");
+        const { soubory } = rozbalZip(await stahniZdroj(l.oid, op.zdroj), pravidlo.pripony);
+        const nahrano: string[] = [];
+        const preskoceno: { nazev: string; proc: string }[] = [];
+        for (const s of op.soubory) {
+          const f = soubory.find((x) => x.nazev === s.nazev);
+          if (!f || otisk(f.data) !== s.otisk) {
+            preskoceno.push({ nazev: s.nazev, proc: "v ZIPu se od náhledu změnil" });
+            continue;
+          }
+          const cesta = bezpecnaCesta(`${op.slozka}\\${s.nazev}`);
+          const dup = await najdiDuplicitu(op.koren, cesta);
+          if (dup) {
+            preskoceno.push({ nazev: s.nazev, proc: "už je načtený" });
+            continue;
+          }
+          if (await infoNeboNic(op.koren, cesta)) {
+            preskoceno.push({ nazev: s.nazev, proc: "už ve složce je" });
+            continue;
+          }
+          try {
+            await volejJson("nahrat", { koren: op.koren, cesta }, f.data);
+            nahrano.push(s.nazev);
+          } catch (e) {
+            preskoceno.push({ nazev: s.nazev, proc: e instanceof Error ? e.message : "chyba nahrání" });
+          }
+        }
+        if (!nahrano.length) throw new ZapisError(`Nic se nenahrálo: ${preskoceno.map((p) => `${p.nazev} (${p.proc})`).join(", ")}`);
+        v = { provedeno: true, co: "rozbaleno a nahráno", nahrano, preskoceno: preskoceno.length ? preskoceno : undefined };
         break;
       }
       case "presun":

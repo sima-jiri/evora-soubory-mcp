@@ -11,4 +11,5 @@ Další: analýza struktury (Jirka 3. 12.: chytré hledání „najdi projekt X�
 ## Zadání v2: výpisy Raiffeisenbank do Účtárny (Jirka 3. 12. 2026)
 - Cíl: `040-Uctarna\BANKY\RB`. PDF výpisy do `VÝPISY PDF`, datové výpisy `.gpc` do `DATOVÉ VÝPISY`. Další podsložka `PŘÍKAZY K ÚHRADĚ` se nepoužívá.
 - U `.gpc` nejdřív ověřit, že stejný výpis už není v `DATOVÉ VÝPISY\Načtené` (tam Pohoda odkládá načtené výpisy) ani přímo v `DATOVÉ VÝPISY`. Duplicitu poznávat podle názvu souboru (pokyn Jirky, ne podle hlavičky GPC). Když už tam soubor stejného názvu je, nenahrávat a říct, kde leží.
+- `.gpc` chodí e-mailem zabalené v ZIPu (Jirka 3. 12.): ZIP poslaný do `DATOVÉ VÝPISY` konektor rozbalí a nahraje jen `.gpc` z archivu, každý s kontrolou výše. Náhled vypíše, co nahraje a co přeskočí.
 - Zdroj: příloha e-mailu ve schránce uživatele (konektor Evora M365), nahrání jen po náhledu a výslovném „ano“, `FileMode.CreateNew`.

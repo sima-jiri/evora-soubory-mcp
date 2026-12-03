@@ -2,7 +2,7 @@ import { z } from "zod";
 import { bezpecnaCesta, nazevZCesty, overCastNazvu, pripona } from "../soubory/cesta";
 import { infoNeboNic, type Strom, volejJson } from "../soubory/client";
 import { vsechnyKoreny } from "../soubory/koreny";
-import { MAX_NAHRANI, zjistiZdroj } from "../soubory/m365";
+import { MAX_NAHRANI, stahniZdroj, zjistiZdroj } from "../soubory/m365";
 import { urciUmisteni, velikost, zobrazCestu, type Umisteni } from "../soubory/umisteni";
 import {
   chybaProdlevy,
@@ -11,6 +11,9 @@ import {
   LISTEK_TTL,
   najdiDuplicitu,
   nahledListku,
+  otisk,
+  pravidloZip,
+  rozbalZip,
   type Operace,
   POKYN_POTVRZENI,
   proved,
@@ -131,7 +134,7 @@ export const registerZapisTools: ToolModule = (server) => {
     {
       title: "Soubory – připravit nahrání souboru",
       description:
-        "Prepare uploading a NEW file into a folder. Source: a Microsoft 365 file (odkaz = SharePoint/OneDrive link) or an e-mail attachment (zpravaId from the Evora M365 connector's mail_search/mail_get, schranka for a shared mailbox, priloha = attachment name or id; one attachment per upload) – the server downloads it after confirmation, nothing goes through the chat, max 95 MB. Without a source, the content is sent as base64 in soubory_potvrdit_zapis (max 3 MB). A file with the same name is never overwritten. Raiffeisenbank statements: PDF → 040-Uctarna\\\\BANKY\\\\RB\\\\VÝPISY PDF, .gpc → 040-Uctarna\\\\BANKY\\\\RB\\\\DATOVÉ VÝPISY (refused when the same file name is already in its subfolder Načtené). Returns a preview and a ticket; confirm with soubory_potvrdit_zapis only after the user's explicit yes in a NEW message.",
+        "Prepare uploading a NEW file into a folder. Source: a Microsoft 365 file (odkaz = SharePoint/OneDrive link) or an e-mail attachment (zpravaId from the Evora M365 connector's mail_search/mail_get, schranka for a shared mailbox, priloha = attachment name or id; one attachment per upload) – the server downloads it after confirmation, nothing goes through the chat, max 95 MB. Without a source, the content is sent as base64 in soubory_potvrdit_zapis (max 3 MB). A file with the same name is never overwritten. Raiffeisenbank statements: PDF → 040-Uctarna\\\\BANKY\\\\RB\\\\VÝPISY PDF, .gpc → 040-Uctarna\\\\BANKY\\\\RB\\\\DATOVÉ VÝPISY (refused when the same file name is already in its subfolder Načtené). RB data statements arrive as a ZIP attachment: pass the ZIP as the source with target DATOVÉ VÝPISY and the connector unpacks it and uploads only the .gpc files inside (each checked against Načtené; the preview lists them). Returns a preview and a ticket; confirm with soubory_potvrdit_zapis only after the user's explicit yes in a NEW message.",
       inputSchema: z.object({
         slozka: slozkaPole,
         cesta: z.string().max(400).optional().describe("Target folder (must exist), e.g. 'BANKY\\\\RB\\\\VÝPISY PDF' or a pasted 'V:\\\\…' path."),
@@ -150,6 +153,31 @@ export const registerZapisTools: ToolModule = (server) => {
         const cil = mistoZapisu(slozka, cesta, user);
         await musiBytSlozka(cil);
         const zdroj = odkaz || zpravaId ? await zjistiZdroj(user.oid, { odkaz, zpravaId, schranka, priloha }) : undefined;
+        // ZIP do složky s pravidlem rozbalení (datové výpisy RB): nahrají se soubory z archivu, ne ZIP.
+        const pravidlo = pravidloZip(cil.koren.id, cil.cesta);
+        if (pravidlo && zdroj && pripona(zdroj.nazev) === ".zip") {
+          const { soubory, vynechano } = rozbalZip(await stahniZdroj(user.oid, zdroj), pravidlo.pripony);
+          const nove: { nazev: string; otisk: string; velikost: number }[] = [];
+          const preskocit: string[] = [];
+          for (const f of soubory) {
+            const jm = overNazev(f.nazev);
+            const c = bezpecnaCesta(`${cil.cesta}\\${jm}`);
+            const dup = await najdiDuplicitu(cil.koren.id, c);
+            if (dup) preskocit.push(`${jm} (už je v ${zobrazCestu({ koren: cil.koren, cesta: "" }, dup)})`);
+            else if (await infoNeboNic(cil.koren.id, c)) preskocit.push(`${jm} (už ve složce je)`);
+            else nove.push({ nazev: jm, otisk: otisk(f.data), velikost: f.data.length });
+          }
+          if (!soubory.length) throw new ToolInputError(`V ZIPu ${zdroj.nazev} není žádný soubor ${pravidlo.pripony.join(", ")}.`);
+          if (!nove.length) throw new ToolInputError(`Všechny výpisy ze ZIPu ${zdroj.nazev} už jsou nahrané nebo načtené: ${preskocit.join(", ")}. Nenahrávám nic.`);
+          return vydej(user, { druh: "rozbaleni", koren: cil.koren.id, slozka: cil.cesta, zdroj, soubory: nove.map(({ nazev: n, otisk: o }) => ({ nazev: n, otisk: o })) }, {
+            akce: "rozbalit ZIP a nahrát soubory z něj",
+            zdroj: `${zdroj.typ === "posta" ? "příloha e-mailu" : "soubor z M365"} ${zdroj.nazev}`,
+            kam: zobrazCestu(cil),
+            nahraje: nove.map((f) => `${f.nazev} (${velikost(f.velikost)})`),
+            preskoci: preskocit.length ? preskocit : undefined,
+            vynechanoZeZipu: vynechano.length ? vynechano : undefined,
+          });
+        }
         const jmeno = overNazev(nazev?.trim() || zdroj?.nazev || "");
         if (!pripona(jmeno)) throw new ToolInputError("Název souboru musí mít příponu (.pdf, .gpc, …).");
         const cestaSouboru = bezpecnaCesta(`${cil.cesta}\\${jmeno}`);
