@@ -1,5 +1,5 @@
 ﻿<#
-  Místní test služby „soubory“ (spouštěj na EVORASERVERu jako správce). Jen čte, nic nevytváří ani nemění.
+  Místní test služby soubory (spouštěj na EVORASERVERu jako správce). Jen čte, nic nevytváří ani nemění.
 #>
 $ErrorActionPreference = 'Stop'
 $Adresar = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -22,11 +22,11 @@ Over 'špatný klíč odmítnut' { Invoke-WebRequest -UseBasicParsing "$url/zdra
 Over 'výpis povolené složky' { Invoke-WebRequest -UseBasicParsing ("$url/vypis?" + (Q $koren '')) -Headers $h } 200
 Over 'přehled (strom)' { Invoke-WebRequest -UseBasicParsing ("$url/strom?" + (Q $koren '') + '&hloubka=1') -Headers $h } 200
 Over 'hledání' { Invoke-WebRequest -UseBasicParsing ("$url/hledat?" + (Q $koren '') + '&dotaz=pdf&max=3') -Headers $h } 200
-Over 'cesta „..“ odmítnuta' { Invoke-WebRequest -UseBasicParsing ("$url/vypis?" + (Q $koren '..\..')) -Headers $h } 400
+Over 'cesta .. odmítnuta' { Invoke-WebRequest -UseBasicParsing ("$url/vypis?" + (Q $koren '..\..')) -Headers $h } 400
 Over 'absolutní cesta odmítnuta' { Invoke-WebRequest -UseBasicParsing ("$url/vypis?" + (Q $koren 'C:\Windows')) -Headers $h } 400
 Over 'neznámá složka odmítnuta' { Invoke-WebRequest -UseBasicParsing ("$url/vypis?" + (Q 'pohoda' '')) -Headers $h } 403
 Over 'neexistující soubor' { Invoke-WebRequest -UseBasicParsing ("$url/soubor?" + (Q $koren 'neexistuje-test-konektoru.pdf')) -Headers $h } 404
 Over 'zápis neexistuje' { Invoke-WebRequest -UseBasicParsing -Method Put ("$url/soubor?" + (Q $koren 'x.pdf')) -Headers $h -Body 'x' } 405
 Over 'mazání neexistuje' { Invoke-WebRequest -UseBasicParsing -Method Delete ("$url/soubor?" + (Q $koren 'x.pdf')) -Headers $h } 405
 Write-Host ""
-if ($chyb) { Write-Host "Výsledek: $ok OK, $chyb CHYB – pošli Claudovi screenshot." -ForegroundColor Red } else { Write-Host "Výsledek: všech $ok testů OK." -ForegroundColor Green }
+if ($chyb) { Write-Host "Výsledek: $ok OK, $chyb CHYB - pošli Claudovi screenshot." -ForegroundColor Red } else { Write-Host "Výsledek: všech $ok testů OK." -ForegroundColor Green }

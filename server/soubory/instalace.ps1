@@ -1,5 +1,5 @@
 ﻿<#
-  Instalace služby „soubory“ (Evora Soubory MCP) na EVORASERVER. Spusť v PowerShellu „Spustit jako správce“:
+  Instalace služby soubory (Evora Soubory MCP) na EVORASERVER. Spusť v PowerShellu Spustit jako správce:
     powershell -ExecutionPolicy Bypass -File .\instalace.ps1
   Skript je opakovatelný: při dalším spuštění aktualizuje službu, klíč ani nastavení nepřepíše.
 #>
@@ -31,9 +31,9 @@ $obsazeno = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction Sil
 $naseUloha = Get-ScheduledTask -TaskName $Uloha -ErrorAction SilentlyContinue
 if ($obsazeno -and -not $naseUloha) { throw "Port $Port už něco používá. Nic jsem neměnil, napiš Claudovi." }
 
-Write-Host "2/6 Sdílení „$Sdileni“ a povolené složky" -ForegroundColor Cyan
+Write-Host "2/6 Sdílení $Sdileni a povolené složky" -ForegroundColor Cyan
 $share = Get-SmbShare -Name $Sdileni -ErrorAction SilentlyContinue
-if (-not $share) { throw "Na tomhle počítači není sdílení „$Sdileni“. Spouštíš skript na EVORASERVERu?" }
+if (-not $share) { throw "Na tomhle počítači není sdílení $Sdileni. Spouštíš skript na EVORASERVERu?" }
 $Koren = $share.Path.TrimEnd('\')
 Write-Host "   Sdílení je ve složce $Koren"
 $koreny = [ordered]@{}

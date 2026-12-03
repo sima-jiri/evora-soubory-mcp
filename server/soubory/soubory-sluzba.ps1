@@ -1,10 +1,10 @@
 ﻿<#
-  Služba „soubory“ pro Evora Soubory MCP (EVORASERVER). Verze jen pro čtení.
+  Služba soubory pro Evora Soubory MCP (EVORASERVER). Verze jen pro čtení.
 
-  Odpovídá jen požadavkům z tohoto počítače (cloudflared) – zvenku je dostupná výhradně přes Cloudflare Tunnel
+  Odpovídá jen požadavkům z tohoto počítače (cloudflared) - zvenku je dostupná výhradně přes Cloudflare Tunnel
   s Access (servisní token) a navíc vyžaduje sdílený klíč v hlavičce X-Soubory-Klic.
 
-  Pracuje jen v povolených kořenech z nastaveni.json ("koreny": { "ecz-obchod": "D:\...\Evora CZ\100-Obchod", … }).
+  Pracuje jen v povolených kořenech z nastaveni.json ("koreny": { "ecz-obchod": "D:\...\Evora CZ\100-Obchod", ... }).
   Konektor posílá vždy id kořene a relativní cestu; absolutní cestu nikdy nepřijme.
 
   Umí:  GET /zdravi                                stav služby a existence kořenů
@@ -15,7 +15,7 @@
         GET /soubor?koren&cesta                    obsah souboru
   Neumí: zápis, mazání, přepis, přesun, přejmenování. Cokoli mimo povolené kořeny.
 
-  Log: log\RRRR-MM.log – čas, metoda, akce, kořen, stav, velikost. Bez cest, názvů souborů a obsahu.
+  Log: log\RRRR-MM.log - čas, metoda, akce, kořen, stav, velikost. Bez cest, názvů souborů a obsahu.
 #>
 $ErrorActionPreference = 'Stop'
 $Verze = '1.0.0'
@@ -32,7 +32,7 @@ $Klic = (Get-Content -Raw -Encoding UTF8 (Join-Path $Adresar 'klic.txt')).Trim()
 if ($Klic.Length -lt 32) { throw 'Klíč v klic.txt musí mít aspoň 32 znaků.' }
 
 $MaxPolozek = 20000        # strom a hledání projdou nejvýš tolik položek
-$MaxSekund = 20            # … a nejdéle tolik sekund, pak vrátí, co mají (zkraceno)
+$MaxSekund = 20            # ... a nejdéle tolik sekund, pak vrátí, co mají (zkraceno)
 $Ignorovat = @('thumbs.db', 'desktop.ini', '.ds_store')
 
 $LogDir = Join-Path $Adresar 'log'
@@ -67,7 +67,7 @@ function Viditelna($fsi) {
   return $true
 }
 
-# id kořene + relativní cesta → absolutní cesta uvnitř kořene. Odmítne „..“, disk, UNC, ADS, rezervované názvy
+# id kořene + relativní cesta → absolutní cesta uvnitř kořene. Odmítne .., disk, UNC, ADS, rezervované názvy
 # a cestu přes junction/symlink (tím by šlo z kořene utéct).
 function Over-Cestu([string]$koren, [string]$rel) {
   if ([string]::IsNullOrWhiteSpace($koren) -or -not $Koreny.ContainsKey($koren)) { throw [ChybaPozadavku]::new(403, 'Neznámá nebo nepovolená složka.') }
@@ -284,7 +284,7 @@ function Obsluz($ctx) {
 }
 
 $listener = New-Object Net.HttpListener
-# „+“ = libovolná hlavička Host (cloudflared posílá veřejné jméno). Přístup mimo tento počítač se odmítne v Obsluz.
+# + = libovolná hlavička Host (cloudflared posílá veřejné jméno). Přístup mimo tento počítač se odmítne v Obsluz.
 $listener.Prefixes.Add("http://+:$Port/")
 $listener.Start()
 Zapis-Log "start verze $Verze port $Port korenu $($Koreny.Count)"
