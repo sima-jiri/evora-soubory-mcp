@@ -6,7 +6,6 @@
 $ErrorActionPreference = 'Stop'
 $Cil = 'C:\EvoraMCP\soubory-sluzba'
 $Sdileni = 'Evora CZ'
-$Port = 461
 $Uloha = 'Evora soubory MCP'
 # id kořene → složka ve sdílení Evora CZ (seznam od Jirky 3. 12. 2026; musí sedět s lib/soubory/koreny.ts)
 $Slozky = [ordered]@{
@@ -26,10 +25,20 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
   throw 'Spusť PowerShell jako správce (pravým tlačítkem → Spustit jako správce).'
 }
 
-Write-Host '1/6 Kontrola portu' -ForegroundColor Cyan
-$obsazeno = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+Write-Host '1/6 Volba portu' -ForegroundColor Cyan
 $naseUloha = Get-ScheduledTask -TaskName $Uloha -ErrorAction SilentlyContinue
-if ($obsazeno -and -not $naseUloha) { throw "Port $Port už něco používá. Nic jsem neměnil, napiš Claudovi." }
+$nast = Join-Path $Cil 'nastaveni.json'
+if (Test-Path $nast) {
+  # Opakovaná instalace: port zůstává, jak je v nastavení (tunel na něj už ukazuje).
+  $Port = [int](Get-Content -Raw -Encoding UTF8 $nast | ConvertFrom-Json).port
+} else {
+  $Port = 0
+  foreach ($p in 461..479) {
+    if (-not (Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue)) { $Port = $p; break }
+  }
+  if (-not $Port) { throw 'Porty 461 až 479 jsou všechny obsazené. Nic jsem neměnil, napiš Claudovi.' }
+}
+Write-Host "   Služba bude na portu $Port (ten zadáš v Cloudflare tunelu)." -ForegroundColor Green
 
 Write-Host "2/6 Sdílení $Sdileni a povolené složky" -ForegroundColor Cyan
 $share = Get-SmbShare -Name $Sdileni -ErrorAction SilentlyContinue
@@ -47,7 +56,6 @@ Write-Host '3/6 Kopírování služby' -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $Cil | Out-Null
 Copy-Item -Force (Join-Path $PSScriptRoot 'soubory-sluzba.ps1') $Cil
 Copy-Item -Force (Join-Path $PSScriptRoot 'test-sluzby.ps1') $Cil
-$nast = Join-Path $Cil 'nastaveni.json'
 if (-not (Test-Path $nast)) {
   [ordered]@{ port = $Port; koreny = $koreny } | ConvertTo-Json | Set-Content -Encoding UTF8 $nast
 } else {
@@ -87,3 +95,5 @@ if ($novyKlic) {
   Write-Host 'NOVÝ KLÍČ SLUŽBY (ulož do správce hesel a do Vercelu jako SOUBORY_SLUZBA_KLIC, do chatu ho nepiš):' -ForegroundColor Yellow
   Write-Host (Get-Content -Raw $klicSoubor)
 }
+Write-Host ''
+Write-Host "PORT SLUŽBY pro Cloudflare tunel: localhost:$Port" -ForegroundColor Yellow

@@ -8,7 +8,7 @@ a jednorázový odkaz ke stažení. Zakládání projektů a nahrávání podkla
 ```
 Claude ──HTTPS/OAuth (Entra)──▶ Vercel (Next.js, /api/mcp)
            ──HTTPS + CF Access servisní token + X-Soubory-Klic──▶ Cloudflare Tunnel
-           ──▶ EVORASERVER: služba „soubory“ (PowerShell, jen localhost:461) ──▶ povolené složky sdílení Evora CZ
+           ──▶ EVORASERVER: služba „soubory“ (PowerShell, jen localhost, port 461–479) ──▶ povolené složky sdílení Evora CZ
 ```
 
 - Základ (OAuth 2.1 server s identitou z Microsoft Entra ID, `ALLOWED_USERS`/`WRITE_USERS`, audit, rate limit) je převzatý z `sima-jiri/evora-teamup-mcp`. Služba na serveru vychází ze služby příloh v `sima-jiri/evora-pohoda-mcp` a jede přes stejný tunel a Cloudflare Access.

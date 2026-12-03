@@ -17,7 +17,7 @@ Vzdálený MCP server (Next.js 16 na Vercelu, region fra1), který Claudovi zpř
 ## Pravidla tohoto projektu
 - Před úpravou kódu Next.js čti `AGENTS.md` (Next 16 má jiná API).
 - Konektor vidí jen kořeny z `lib/soubory/koreny.ts` a služba jen kořeny z `nastaveni.json`. Na server jde vždy id kořene + relativní cesta, nikdy absolutní cesta. Kontrolu cest (`bezpecnaCesta` v konektoru, `Over-Cestu` ve službě) neoslabovat: obě vrstvy musí zůstat nezávislé.
-- Služba poslouchá jen pro localhost (cloudflared), chce klíč `X-Soubory-Klic` a ven je jen přes Cloudflare Tunnel + Access se servisním tokenem. Port 461 nikdy nevystavovat do internetu.
+- Služba poslouchá jen pro localhost (cloudflared), chce klíč `X-Soubory-Klic` a ven je jen přes Cloudflare Tunnel + Access se servisním tokenem. Port služby (461–479, je v nastaveni.json) nikdy nevystavovat do internetu.
 - **Mazání, přepis a přesun jsou zakázané.** Služba v1 přijme jen GET. Až přibude zápis (v2): jen nový soubor (`FileMode.CreateNew`), nová složka, vždy dvoukrokově `soubory_pripravit_*` → `soubory_potvrdit_zapis` (lístek vázaný na uživatele, 15 minut, ne dřív než 15 s po náhledu, výslovné „ano“ v nové zprávě). Kód k opsání Jirka nechce.
 - Omezené složky (Účtárna) vidí jen `SOUBORY_OMEZENE_USERS`; pro ostatní se chovají jako neexistující. Odkaz ke stažení ověřuje práva znovu.
 - Zapisovat smí jen uživatelé z `WRITE_USERS`; nikoho nepřidávat bez výslovného pokynu vlastníka.

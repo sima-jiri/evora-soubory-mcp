@@ -16,7 +16,7 @@ Verze 1 je jen pro čtení. Postup má pět kroků, celkem asi 30 minut. Kroky 1
    powershell -ExecutionPolicy Bypass -File .\instalace.ps1
    ```
 5. Skript projde šest kroků:
-   1. ověří, že port **461** je volný,
+   1. vybere první volný port z 461 až 479 (při opakované instalaci ponechá ten z nastavení),
    2. najde sdílení **Evora CZ** a ověří všech 10 povolených složek (u každé `OK`, nebo žlutě `CHYBÍ`),
    3. zkopíruje službu do `C:\EvoraMCP\soubory-sluzba` a vytvoří `nastaveni.json`,
    4. vytvoří klíč,
@@ -38,7 +38,7 @@ Verze 1 je jen pro čtení. Postup má pět kroků, celkem asi 30 minut. Kroky 1
    | Domain | `evora-api.app` |
    | Path | prázdné |
    | Service – Type | `HTTP` |
-   | Service – URL | `localhost:461` |
+   | Service – URL | `localhost:PORT` – port vypíše instalace na konci (první volný z 461 až 479) |
 
 3. **Save hostname.**
 4. **Kontrola Access:** otevři https://soubory.evora-api.app/zdravi. Musí se ukázat přihlášení nebo chyba Cloudflare Access (403), **ne** odpověď služby. Pokud uvidíš `{"chyba":"Neplatný klíč."}`, adresa není chráněná: záznam v tunelu smaž a dej vědět.
