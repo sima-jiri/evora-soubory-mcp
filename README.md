@@ -27,9 +27,13 @@ Claude ──HTTPS/OAuth (Entra)──▶ Vercel (Next.js, /api/mcp)
 | `soubory_vypis` | obsah jedné složky (podsložky, soubory s velikostí a datem), nejnovější první, stránkování |
 | `soubory_prehled` | strom projektu do hloubky 1–4: počet souborů v každé větvi, velikost, poslední změna, seznam prázdných složek |
 | `soubory_hledat` | hledání podle názvu (všechna slova, bez ohledu na diakritiku a velikost písmen) v jedné nebo všech složkách, max. 50 výsledků |
-| `soubory_precist` | text z PDF, DOCX, XLSX a textových souborů, obrázky jako obrázek; bez OCR, do 15 MB |
+| `soubory_precist` | text z PDF, DOCX, XLSX a textových souborů, obrázky jako obrázek; naskenované PDF jako obrázky stránek (5 na volání), do 15 MB |
 | `soubory_odkaz` | jednorázový odkaz `/api/soubor/{lístek}` na 15 minut; PDF a obrázky se otevřou, ostatní se stáhne |
 
+| `soubory_najdi_projekt` | projekt podle čísla v jakémkoli tvaru (ECZ-26-110, PRO-14-192, 14192) nebo jména a obce, v Obchodu, Realizaci i Servisu |
+| `soubory_najdi_dokument` | smlouva/SoD, nabídka, objednávka, faktura, protokol, výkres, TZ v projektu; u podepsané ověří skeny a ukáže stránky |
+| `soubory_co_je_noveho` | nejnovější soubory za N dní po projektech (noční index + změny od něj) |
+| `soubory_kontrola_projektu` | prázdné složky, volné soubory, vnořená šablona, staré vzory, chybějící smlouva |
 | `soubory_pripravit_slozku` | nová složka (i s chybějícími nadřazenými) |
 | `soubory_pripravit_projekt` | nový projekt ve `100-Obchod\<rok>` se šablonou podsložek |
 | `soubory_pripravit_nahrani` | nový soubor z přílohy e-mailu nebo SharePointu/OneDrivu (do 95 MB), malý i z chatu (base64, 3 MB); výpisy RB s kontrolou `Načtené` |
@@ -54,6 +58,8 @@ Cestu jde zadat jako `slozka` + `cesta` (`100-Obchod` + `Novák\01 POPTÁVKA`) n
 | `ecz-marketing` | 600-Marketing | jen čtení |
 | `ecz-studijni` | 800-Studijni Materialy | jen čtení |
 | `ecz-verejne` | 900-Verejne | jen čtení |
+
+**Noční index** (`server/soubory/index-souboru.ps1`, úloha *Evora soubory MCP index* ve 2:30): jen cesta, velikost a datum souborů v povolených složkách, uložený na serveru v `C:\EvoraMCP\soubory-sluzba\index`. Hledání a „co je nového“ ho použijí, když není starší než 36 hodin; obsah souborů se neindexuje.
 
 Nová složka = záznam v `lib/soubory/koreny.ts` (nebo `SOUBORY_KORENY`) **a** v `nastaveni.json` na serveru.
 

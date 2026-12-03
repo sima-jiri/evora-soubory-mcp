@@ -22,7 +22,7 @@ export class SluzbaError extends Error {
   }
 }
 
-const CTENI = ["zdravi", "vypis", "strom", "hledat", "info", "soubor"] as const;
+const CTENI = ["zdravi", "vypis", "strom", "hledat", "info", "soubor", "slozky", "soubory", "nove"] as const;
 const ZAPIS = ["slozka", "nahrat", "presun", "kos"] as const;
 const POVOLENE_AKCE: readonly string[] = [...CTENI, ...ZAPIS];
 export type AkceCteni = (typeof CTENI)[number];
@@ -44,7 +44,7 @@ export function sluzbaNastavena(): boolean {
 }
 
 /** Hledání po disku může trvat; služba sama končí po 20 s a vrátí, co našla. */
-const TIMEOUT: Record<Akce, number> = { zdravi: 10_000, vypis: 20_000, strom: 30_000, hledat: 30_000, info: 10_000, soubor: 280_000, slozka: 15_000, nahrat: 280_000, presun: 60_000, kos: 60_000 };
+const TIMEOUT: Record<Akce, number> = { zdravi: 10_000, vypis: 20_000, strom: 30_000, hledat: 30_000, info: 10_000, soubor: 280_000, slozky: 30_000, soubory: 30_000, nove: 45_000, slozka: 15_000, nahrat: 280_000, presun: 60_000, kos: 60_000 };
 
 export async function volej(akce: Akce, parametry: Record<string, string | number | undefined>, telo?: Uint8Array): Promise<Response> {
   if (!POVOLENE_AKCE.includes(akce)) throw new SluzbaError("Nepovolená operace.", 400);
@@ -133,6 +133,23 @@ export interface Hledani {
   vysledky: Nalez[];
   zkraceno?: boolean;
   prohledano: number;
+  /** Hledalo se v nočním indexu z tohoto času (jinak přímo na disku). */
+  index?: string;
+}
+export interface Slozky {
+  slozky: { cesta: string; zmeneno?: string }[];
+  zkraceno?: boolean;
+}
+export interface SouboryPod {
+  slozky: string[];
+  soubory: { cesta: string; velikost: number; zmeneno?: string }[];
+  zkraceno?: boolean;
+}
+export interface Nove {
+  soubory: { cesta: string; velikost: number; zmeneno?: string }[];
+  celkem: number;
+  index?: string;
+  zkraceno?: boolean;
 }
 export interface Info {
   typ: "slozka" | "soubor";

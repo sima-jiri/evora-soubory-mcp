@@ -9,9 +9,9 @@ Vzdálený MCP server (Next.js 16 na Vercelu, region fra1), který Claudovi zpř
 |---|---|
 | `app/` | routy: `/api/mcp`, `/api/soubor/[listek]` (jednorázové stažení), `/oauth/*`, `/.well-known/*` |
 | `lib/auth` | OAuth server (DCR + CIMD, PKCE), JWT, Entra (jen identita), allowlist a právo zápisu |
-| `lib/soubory` | `koreny` (allowlist kořenů, práva, omezené složky), `cesta` (kontrola relativní cesty), `umisteni` (z toho, co řekne uživatel, kořen + cesta; formátování), `client` (služba, CF Access, GET pro čtení, POST jen na 4 zápisové akce), `listky` (odkazy ke stažení), `text` (PDF, DOCX, XLSX, text), `zapis` (lístky, provedení, šablona projektu, kontrola duplicit), `m365` (soubor z přílohy e-mailu nebo SharePointu přes Graph, delegovaně) |
-| `lib/tools` | `system`, `soubory` (čtení), `zapis` (pripravit_* + potvrdit_zapis); registrace + audit + rate limit v `index.ts` |
-| `server/soubory` | služba na EVORASERVERu (`soubory-sluzba.ps1`), `instalace.ps1`, `test-sluzby.ps1` (soubory s UTF-8 BOM kvůli PowerShellu 5.1) |
+| `lib/soubory` | `koreny` (allowlist kořenů, práva, omezené složky), `cesta` (kontrola relativní cesty), `umisteni` (z toho, co řekne uživatel, kořen + cesta; formátování), `client` (služba, CF Access, GET pro čtení, POST jen na 4 zápisové akce), `listky` (odkazy ke stažení), `text` (PDF, DOCX, XLSX, text), `zapis` (lístky, provedení, šablona projektu, kontrola duplicit), `m365` (soubor z přílohy e-mailu nebo SharePointu přes Graph, delegovaně), `hledani` (čísla projektů, druhy dokumentů, kontrola projektu), `sken` (stránky naskenovaného PDF jako PNG) |
+| `lib/tools` | `system`, `soubory` (čtení), `analyza` (najdi projekt/dokument, co je nového, kontrola projektu), `zapis` (pripravit_* + potvrdit_zapis); registrace + audit + rate limit v `index.ts` |
+| `server/soubory` | služba na EVORASERVERu (`soubory-sluzba.ps1`), `index-souboru.ps1` (noční index: jen cesta, velikost, datum; obsah ne), `instalace.ps1`, `test-sluzby.ps1` (soubory s UTF-8 BOM kvůli PowerShellu 5.1) |
 | `tests/` | vitest, služba a Entra jsou mockované |
 
 ## Pravidla tohoto projektu

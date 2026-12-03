@@ -4,6 +4,8 @@
 
 3. 12. 2026: Verze 2 (zápis) napsaná a otestovaná proti mockované službě (72 testů), na serveru ještě neběží. Jirka chtěl zakládání, přesouvání a mazání (mazání vědomě jako riziko). Řešení: všechno dvoukrokově (náhled → „ano“ → `soubory_potvrdit_zapis`), nic se nepřepisuje, „smazat“ = přesun do `_Koš` v téže složce. Nahrávání z přílohy e-mailu nebo SharePointu přes Graph (do 95 MB), malé soubory base64. Zapnutí: docs/NASTAVENI.md krok 6 (nová služba, Graph oprávnění Files.Read.All + Mail.Read.Shared, `SOUBORY_READ_ONLY=false`, `WRITE_USERS`).
 
+3. 12. 2026: Funkce z analýzy (Jirka: „přidej i příkazy analýzy“, indexování schválil): najdi projekt, najdi dokument (u podepsané ověří skeny), co je nového, kontrola projektu, noční index na serveru, naskenované PDF jako obrázky stránek. 92 testů. Na server nutno nahrát novou službu + index-souboru.ps1 a spustit instalaci.
+
 Další: analýza struktury (Jirka 3. 12.: chytré hledání „najdi projekt X“, „najdi podepsanou smlouvu k projektu X“, návrh optimalizace) – dokument v projektu. Šablona projektu v `SABLONA_PROJEKTU` (`lib/soubory/zapis.ts`) se upraví podle výsledku.
 
 ## Zadání v2: výpisy Raiffeisenbank do Účtárny (Jirka 3. 12. 2026)

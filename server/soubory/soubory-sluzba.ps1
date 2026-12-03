@@ -13,6 +13,10 @@
         GET /hledat?koren&cesta&dotaz&typ&max      hledání podle názvu (všechna slova, bez diakritiky)
         GET /info?koren&cesta                      typ, velikost, datum změny
         GET /soubor?koren&cesta                    obsah souboru
+        GET /slozky?koren&cesta&hloubka            jen názvy podsložek do hloubky 1-3 (hledání projektů)
+        GET /soubory?koren&cesta&max               všechny soubory a složky pod cestou (kontrola projektu, hledání dokumentu)
+        GET /nove?koren&cesta&dni&max              nejnovější soubory (z nočního indexu, jinak procházením)
+        Hledání a /nove použijí noční index (index\<koren>.tsv z index-souboru.ps1), když není starší než 36 hodin.
         POST /slozka?koren&cesta                   nová složka (existující = chyba 409)
         POST /nahrat?koren&cesta                   nový soubor z těla požadavku (existující = 409, nikdy nepřepíše)
         POST /presun?koren&cesta&cilKoren&cilCesta přesun nebo přejmenování (cíl nesmí existovat)
@@ -22,7 +26,7 @@
   Log: log\RRRR-MM.log - čas, metoda, akce, kořen, stav, velikost. Bez cest, názvů souborů a obsahu.
 #>
 $ErrorActionPreference = 'Stop'
-$Verze = '2.0.0'
+$Verze = '2.1.0'
 $Adresar = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $Nastaveni = Get-Content -Raw -Encoding UTF8 (Join-Path $Adresar 'nastaveni.json') | ConvertFrom-Json
@@ -191,6 +195,60 @@ function Uzel([IO.DirectoryInfo]$dir, [int]$hloubka) {
   return $u
 }
 
+# Noční index (index-souboru.ps1): řádky typ<TAB>velikost<TAB>ticks změny<TAB>relativní cesta. Jen na tomto serveru.
+$IndexDir = Join-Path $Adresar 'index'
+$script:IndexCache = @{}
+function Index-Radky([string]$koren) {
+  $f = Join-Path $IndexDir ($koren + '.tsv')
+  if (-not (Test-Path -LiteralPath $f)) { return $null }
+  $fi = Get-Item -LiteralPath $f
+  if ($fi.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddHours(-36)) { return $null }
+  $c = $script:IndexCache[$koren]
+  if ($c -and $c.cas -eq $fi.LastWriteTimeUtc) { return $c }
+  $c = @{ cas = $fi.LastWriteTimeUtc; radky = [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8) }
+  $script:IndexCache[$koren] = $c
+  return $c
+}
+# Z indexu jen položky pod cestou $rel (bez ní samotné); vrací pole @(typ, velikost, ticks, relativni k $rel).
+function Index-Pod($c, [string]$rel) {
+  $pref = ''
+  if ($rel) { $pref = $rel.TrimEnd('\') + '\' }
+  $out = New-Object Collections.ArrayList
+  foreach ($r in $c.radky) {
+    $p = $r.Split("`t", 4)
+    if ($p.Count -lt 4) { continue }
+    if ($pref -and -not $p[3].StartsWith($pref, [StringComparison]::OrdinalIgnoreCase)) { continue }
+    [void]$out.Add(@($p[0], [int64]$p[1], [int64]$p[2], $p[3].Substring($pref.Length)))
+  }
+  # Čárka: vrátit seznam jako celek (jinak by PowerShell jednoprvkový seznam rozbalil).
+  return ,$out
+}
+function Rel-Cesta([string]$koren, [string]$rel) {
+  if (-not $rel) { return '' }
+  return Relativni $koren (Over-Cestu $koren $rel)
+}
+# Procházení do šířky s limity: zavolá $akce pro každou viditelnou položku ($f, relativní cesta od $start).
+function Projdi([IO.DirectoryInfo]$start, [scriptblock]$akce, [int]$maxHloubka = 12) {
+  $konec = [DateTime]::UtcNow.AddSeconds($MaxSekund)
+  $fronta = New-Object Collections.Queue
+  $fronta.Enqueue(@($start, 0))
+  $pocet = 0
+  while ($fronta.Count -gt 0) {
+    $d = $fronta.Dequeue()
+    try { $polozky = @($d[0].EnumerateFileSystemInfos()) } catch { continue }
+    foreach ($f in $polozky) {
+      if (-not (Viditelna $f)) { continue }
+      $pocet++
+      if ($pocet -gt $MaxPolozek -or [DateTime]::UtcNow -gt $konec) { return $true }
+      $jeSlozka = $f -is [IO.DirectoryInfo]
+      if ($jeSlozka -and $d[1] + 1 -lt $maxHloubka) { $fronta.Enqueue(@($f, ($d[1] + 1))) }
+      $r = & $akce $f $f.FullName.Substring($start.FullName.TrimEnd('\').Length).TrimStart('\') ($d[1] + 1)
+      if ($r -eq 'stop') { return $true }
+    }
+  }
+  return $false
+}
+
 function Obsluz($ctx) {
   $req = $ctx.Request
   # Jen z tohoto počítače (cloudflared). Z místní sítě ani odjinud ne.
@@ -253,6 +311,28 @@ function Obsluz($ctx) {
       $slova = @((Bez-Diakritiky $dotaz).Split(' ', [StringSplitOptions]::RemoveEmptyEntries))
       $typ = Parametr $req 'typ'
       $max = Cislo $req 'max' 50 1 200
+      $ix = Index-Radky $koren
+      if ($ix) {
+        $vysledky = New-Object Collections.ArrayList
+        $vse = Index-Pod $ix (Rel-Cesta $koren $rel)
+        $zkraceno = $false
+        foreach ($p in $vse) {
+          if ($typ -eq 'soubor' -and $p[0] -eq 'd') { continue }
+          if ($typ -eq 'slozka' -and $p[0] -ne 'd') { continue }
+          $n = Bez-Diakritiky ($p[3].Split('')[-1])
+          $shoda = $true
+          foreach ($s in $slova) { if (-not $n.Contains($s)) { $shoda = $false; break } }
+          if (-not $shoda) { continue }
+          $r = [ordered]@{ cesta = $p[3]; typ = $(if ($p[0] -eq 'd') { 'slozka' } else { 'soubor' }); zmeneno = ([DateTime]::new($p[2]).ToString('s')) }
+          if ($p[0] -ne 'd') { $r.velikost = $p[1] }
+          [void]$vysledky.Add($r)
+          if ($vysledky.Count -ge $max) { $zkraceno = $true; break }
+        }
+        $out = [ordered]@{ vysledky = @($vysledky); prohledano = $vse.Count; index = $ix.cas.ToLocalTime().ToString('s') }
+        if ($zkraceno) { $out.zkraceno = $true }
+        Odpovez $ctx 200 $out
+        return 0
+      }
       $konec = [DateTime]::UtcNow.AddSeconds($MaxSekund)
       $vysledky = New-Object Collections.ArrayList
       $fronta = New-Object Collections.Queue
@@ -309,6 +389,80 @@ function Obsluz($ctx) {
         $fs.CopyTo($ctx.Response.OutputStream)
         return $fs.Length
       } finally { $fs.Dispose() }
+    }
+    'slozky' {
+      $dir = Slozka (Over-Cestu $koren $rel)
+      $hl = Cislo $req 'hloubka' 2 1 3
+      $out = New-Object Collections.ArrayList
+      $zkr = Projdi $dir { param($f, $r, $h) if ($f -is [IO.DirectoryInfo]) { [void]$out.Add([ordered]@{ cesta = $r; zmeneno = (Datum $f) }) } } $hl
+      $o = [ordered]@{ slozky = @($out) }
+      if ($zkr) { $o.zkraceno = $true }
+      Odpovez $ctx 200 $o
+      return 0
+    }
+    'soubory' {
+      $dir = Slozka (Over-Cestu $koren $rel)
+      $max = Cislo $req 'max' 2000 1 5000
+      $sl = New-Object Collections.ArrayList; $so = New-Object Collections.ArrayList
+      $zkr = Projdi $dir {
+        param($f, $r, $h)
+        if ($f -is [IO.DirectoryInfo]) { [void]$sl.Add($r) } else { [void]$so.Add([ordered]@{ cesta = $r; velikost = $f.Length; zmeneno = (Datum $f) }) }
+        if ($sl.Count + $so.Count -ge $max) { return 'stop' }
+      }
+      $o = [ordered]@{ slozky = @($sl); soubory = @($so) }
+      if ($zkr) { $o.zkraceno = $true }
+      Odpovez $ctx 200 $o
+      return 0
+    }
+    'nove' {
+      $dir = Slozka (Over-Cestu $koren $rel)
+      $od = [DateTime]::Now.AddDays(-(Cislo $req 'dni' 7 1 365))
+      $max = Cislo $req 'max' 50 1 200
+      $nal = New-Object Collections.ArrayList
+      $zkr = $false; $zIndexu = $null
+      $ix = Index-Radky $koren
+      if ($ix) {
+        $zIndexu = $ix.cas.ToLocalTime().ToString('s')
+        foreach ($p in (Index-Pod $ix (Rel-Cesta $koren $rel))) {
+          if ($p[0] -ne 'd' -and $p[2] -ge $od.Ticks) { [void]$nal.Add([ordered]@{ cesta = $p[3]; velikost = $p[1]; zmeneno = ([DateTime]::new($p[2]).ToString('s')) }) }
+        }
+      }
+      if ($ix) {
+        # Co přibylo od nočního indexu: jen složky, které se od té doby změnily (nový soubor změní datum složky).
+        # Soubor přepsaný na místě bez změny složky se ukáže až po dalším indexu.
+        $cas = $ix.cas.ToLocalTime()
+        $baseAbs = $dir.FullName.TrimEnd('\')
+        $znamo = @{}; foreach ($n in $nal) { $znamo[$n.cesta] = $true }
+        $zname = @{ '' = $true }
+        foreach ($p in (Index-Pod $ix (Rel-Cesta $koren $rel))) { if ($p[0] -eq 'd') { $zname[$p[3]] = $true } }
+        $konec = [DateTime]::UtcNow.AddSeconds($MaxSekund)
+        foreach ($d in @($zname.Keys)) {
+          if ([DateTime]::UtcNow -gt $konec) { $zkr = $true; break }
+          $abs = $baseAbs; if ($d) { $abs = $baseAbs + '\' + $d }
+          try { if ([IO.Directory]::GetLastWriteTime($abs) -lt $cas) { continue } } catch { continue }
+          try { $polozky = @((New-Object IO.DirectoryInfo $abs).EnumerateFileSystemInfos()) } catch { continue }
+          foreach ($f in $polozky) {
+            if (-not (Viditelna $f)) { continue }
+            $r = $f.Name; if ($d) { $r = $d + '\' + $f.Name }
+            if ($f -is [IO.DirectoryInfo]) {
+              if ($zname.ContainsKey($r)) { continue }
+              $pref = $r
+              $z = Projdi $f { param($g, $rr, $h) if ($g -isnot [IO.DirectoryInfo] -and $g.LastWriteTime -ge $od) { [void]$nal.Add([ordered]@{ cesta = ($pref + '\' + $rr); velikost = $g.Length; zmeneno = (Datum $g) }) } }
+              if ($z) { $zkr = $true }
+            } elseif ($f.LastWriteTime -ge $od -and -not $znamo.ContainsKey($r)) {
+              [void]$nal.Add([ordered]@{ cesta = $r; velikost = $f.Length; zmeneno = (Datum $f) })
+            }
+          }
+        }
+      } else {
+        $zkr = Projdi $dir { param($f, $r, $h) if ($f -isnot [IO.DirectoryInfo] -and $f.LastWriteTime -ge $od) { [void]$nal.Add([ordered]@{ cesta = $r; velikost = $f.Length; zmeneno = (Datum $f) }) } }
+      }
+      $serazene = @($nal | Sort-Object { $_.zmeneno } -Descending | Select-Object -First $max)
+      $o = [ordered]@{ soubory = $serazene; celkem = $nal.Count }
+      if ($zIndexu) { $o.index = $zIndexu }
+      if ($zkr) { $o.zkraceno = $true }
+      Odpovez $ctx 200 $o
+      return 0
     }
     'slozka' {
       $abs = Over-Cestu $koren $rel

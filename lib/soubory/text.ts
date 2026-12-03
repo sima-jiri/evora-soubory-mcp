@@ -3,7 +3,7 @@ import { extractText, getDocumentProxy } from "unpdf";
 
 /**
  * Čtení obsahu souborů pro Claude: text z PDF, DOCX, XLSX a textových souborů, obrázky jako obrázek.
- * Bez OCR (naskenované PDF vrátí prázdný text). Výkresy (DWG, RVT, IFC) se nečtou, jen odkazem.
+ * Naskenované PDF (bez textu) vrátí `sken: true`; stránky jako obrázky dá `sken.ts`. Výkresy (DWG, RVT, IFC) se nečtou, jen odkazem.
  */
 export const MAX_CTENI = 15 * 1024 * 1024;
 export const MAX_OBRAZEK = 4 * 1024 * 1024;
@@ -12,7 +12,7 @@ export const TEXTOVE = [".txt", ".csv", ".md", ".json", ".xml", ".log", ".ini", 
 export const OBRAZKY: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 export const CITELNE = [".pdf", ".docx", ".xlsx", ...TEXTOVE, ...Object.keys(OBRAZKY)];
 
-export type Obsah = { druh: "text"; text: string; stran?: number; listu?: number; zkraceno: boolean } | { druh: "obrazek"; data: string; mimeType: string };
+export type Obsah = { druh: "text"; text: string; stran?: number; listu?: number; zkraceno: boolean; /** PDF bez textové vrstvy (sken). */ sken?: boolean } | { druh: "obrazek"; data: string; mimeType: string };
 
 export class CteniError extends Error {}
 
@@ -29,7 +29,7 @@ export async function precti(pripona: string, data: Uint8Array, maxZnaku: number
     const r = await extractText(doc, { mergePages: false });
     stran = r.totalPages;
     text = (r.text as string[]).map((t, i) => `--- strana ${i + 1} ---\n${t.trim()}`).join("\n\n");
-    if (!text.replace(/--- strana \d+ ---/g, "").trim()) text += "\n[PDF neobsahuje text – je nejspíš naskenované, otevři ho odkazem.]";
+    if (!text.replace(/--- strana \d+ ---/g, "").trim()) return { druh: "text", text: "", stran, zkraceno: false, sken: true };
   } else if (pripona === ".docx") {
     text = textDocx(data);
   } else if (pripona === ".xlsx") {

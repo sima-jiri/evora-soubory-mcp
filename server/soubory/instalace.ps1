@@ -56,6 +56,7 @@ Write-Host '3/6 Kopírování služby' -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $Cil | Out-Null
 Copy-Item -Force (Join-Path $PSScriptRoot 'soubory-sluzba.ps1') $Cil
 Copy-Item -Force (Join-Path $PSScriptRoot 'test-sluzby.ps1') $Cil
+Copy-Item -Force (Join-Path $PSScriptRoot 'index-souboru.ps1') $Cil
 if (-not (Test-Path $nast)) {
   [ordered]@{ port = $Port; koreny = $koreny } | ConvertTo-Json | Set-Content -Encoding UTF8 $nast
 } else {
@@ -83,8 +84,17 @@ $hlidani = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -Repetiti
 $nastaveni = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 $ucet = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 if ($naseUloha) { Stop-ScheduledTask -TaskName $Uloha -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $Uloha -Confirm:$false }
-Register-ScheduledTask -TaskName $Uloha -Action $akce -Trigger $start, $hlidani -Settings $nastaveni -Principal $ucet -Description 'Služba pro Evora Soubory MCP: jen čtení v povolených složkách sdílení Evora CZ, nic nemaže ani nepřepisuje.' | Out-Null
+Register-ScheduledTask -TaskName $Uloha -Action $akce -Trigger $start, $hlidani -Settings $nastaveni -Principal $ucet -Description 'Služba pro Evora Soubory MCP: povolené složky sdílení Evora CZ, zápis jen nový soubor, složka, přesun a koš; nic nemaže trvale ani nepřepisuje.' | Out-Null
 Start-ScheduledTask -TaskName $Uloha
+# Noční index souborů (jen názvy, velikosti a data; obsah se neotevírá). Poprvé se spustí hned.
+$UlohaIndex = 'Evora soubory MCP index'
+$akceIndex = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Cil\index-souboru.ps1`""
+$noc = New-ScheduledTaskTrigger -Daily -At '02:30'
+$nastIndex = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3) -StartWhenAvailable -Priority 7
+if (Get-ScheduledTask -TaskName $UlohaIndex -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $UlohaIndex -Confirm:$false }
+Register-ScheduledTask -TaskName $UlohaIndex -Action $akceIndex -Trigger $noc -Settings $nastIndex -Principal $ucet -Description 'Noční index souborů pro Evora Soubory MCP: jen názvy, velikosti a data v povolených složkách.' | Out-Null
+Start-ScheduledTask -TaskName $UlohaIndex
+Write-Host '   Noční index: úloha Evora soubory MCP index (2:30), první běh právě začal.'
 Start-Sleep -Seconds 4
 
 Write-Host '6/6 Test' -ForegroundColor Cyan

@@ -22,7 +22,7 @@ Postup má pět kroků (čtení) a krok 6 pro zapnutí zápisu, celkem asi 30 mi
    4. vytvoří klíč,
    5. založí úlohu **Evora soubory MCP** v Plánovači úloh (účet SYSTEM, při startu a hlídání každých 5 minut),
    6. spustí test, který jen čte.
-6. Konec výpisu má být **„Výsledek: všech 16 testů OK.“** Když je něco červeně, pošli Claudovi screenshot.
+6. Konec výpisu má být **„Výsledek: všech 18 testů OK.“** Když je něco červeně, pošli Claudovi screenshot.
 7. Pod tím je **NOVÝ KLÍČ SLUŽBY**. Ulož ho do správce hesel jako „Soubory služba“. Do chatu ho nepiš.
 
 > Když u kroku 2 něco hlásí **CHYBÍ**, podívej se na V:, jak se složka přesně jmenuje, oprav ji v `C:\EvoraMCP\soubory-sluzba\nastaveni.json` a řekni Claudovi, ať upraví i konektor.
@@ -82,7 +82,7 @@ Postup má pět kroků (čtení) a krok 6 pro zapnutí zápisu, celkem asi 30 mi
 
 ## Krok 6 – Zapnutí zápisu (verze 2)
 
-1. **Služba:** na EVORASERVERu nahraj nové `soubory-sluzba.ps1` a `test-sluzby.ps1` do `C:\Instalace\soubory-sluzba` (Odblokovat) a jako správce spusť znovu `instalace.ps1`. Port, klíč i nastavení zůstanou. Konec výpisu: **všech 16 testů OK** (zápisové testy jen ověří, že služba odmítne neplatný požadavek, nic nevytvoří).
+1. **Služba:** na EVORASERVERu nahraj nové `soubory-sluzba.ps1`, `test-sluzby.ps1`, `index-souboru.ps1` a `instalace.ps1` do `C:\Instalace\soubory-sluzba` (Odblokovat) a jako správce spusť znovu `instalace.ps1`. Port, klíč i nastavení zůstanou. Instalace založí i úlohu **Evora soubory MCP index** (každou noc 2:30) a hned ji jednou spustí. Konec výpisu: **všech 18 testů OK** (zápisové testy jen ověří, že služba odmítne neplatný požadavek, nic nevytvoří).
 2. **Entra** (aplikace Evora Soubory MCP) → Oprávnění API → Přidat oprávnění → Microsoft Graph → Delegovaná: **Files.Read.All** a **Mail.Read.Shared** → Udělit souhlas správce. Potřeba jen pro nahrávání z e-mailu a SharePointu/OneDrivu.
 3. **Vercel** → Environment Variables: `SOUBORY_READ_ONLY=false`, `WRITE_USERS=sima@evora.cz` (kdo smí zapisovat) → Redeploy.
 4. **Claude:** v Nastavení → Konektory u Evora Soubory odpojit a znovu připojit (nové nástroje a oprávnění).

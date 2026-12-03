@@ -5,11 +5,12 @@ import { registerSouboryTools } from "./soubory";
 import { registerSystemTools } from "./system";
 import type { ToolModule } from "./types";
 import { registerZapisTools } from "./zapis";
+import { registerAnalyzaTools } from "./analyza";
 
 /**
  * Seznam modulů nástrojů. Další moduly se přidávají sem.
  */
-const modules: ToolModule[] = [registerSystemTools, registerSouboryTools, registerZapisTools];
+const modules: ToolModule[] = [registerSystemTools, registerSouboryTools, registerAnalyzaTools, registerZapisTools];
 
 type ToolResult = { isError?: boolean; content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] };
 type AnyCallback = (args: unknown, ctx: ServerContext) => Promise<ToolResult> | ToolResult;

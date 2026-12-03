@@ -4,6 +4,7 @@ import { nazevZCesty, pripona } from "../soubory/cesta";
 import { type Hledani, type Info, type Strom, type UzelStromu, volej, volejJson, type Vypis } from "../soubory/client";
 import { korenyUzivatele, type Koren } from "../soubory/koreny";
 import { STAZENI_TTL, vytvorListekStazeni } from "../soubory/listky";
+import { MAX_STRAN_NAJEDNOU, strankyJakoObrazky } from "../soubory/sken";
 import { CITELNE, MAX_CTENI, OBRAZKY, precti } from "../soubory/text";
 import { datum, urciUmisteni, velikost, zobrazCestu } from "../soubory/umisteni";
 import { canWrite } from "../auth/tokenStore";
@@ -178,15 +179,17 @@ export const registerSouboryTools: ToolModule = (server) => {
     {
       title: "Soubory – přečíst soubor",
       description:
-        "Read the content of one file: text of PDF, Word (DOCX), Excel (XLSX, values per sheet) and text files (TXT, CSV, …); images (PNG, JPG, GIF, WEBP) are returned as an image. No OCR – a scanned PDF has no text. Drawings and models (DWG, RVT, IFC), old DOC/XLS and anything larger than 15 MB are not read; give the user soubory_odkaz instead.",
+        "Read the content of one file: text of PDF, Word (DOCX), Excel (XLSX, values per sheet) and text files (TXT, CSV, …); images (PNG, JPG, GIF, WEBP) are returned as an image. A scanned PDF (no text layer) comes back as page images (up to 5 pages per call, continue with 'odStrany') – read them yourself, including signatures and stamps. Drawings and models (DWG, RVT, IFC), old DOC/XLS and anything larger than 15 MB are not read; give the user soubory_odkaz instead.",
       inputSchema: z.object({
         slozka: slozkaPole,
         cesta: z.string().min(1).max(400).describe("Path of the file inside the folder (or full path from V:)."),
         maxZnaku: z.number().int().min(1000).max(50_000).optional().describe("Max characters of text to return (default 20000)."),
+        odStrany: z.number().int().min(1).max(2000).optional().describe("Scanned PDF: first page to return as an image (default 1)."),
+        jakoObrazky: z.boolean().optional().describe("Return PDF pages as images even when the PDF has text (e.g. to check a signature or stamp)."),
       }),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ slozka, cesta, maxZnaku }, ctx) => {
+    async ({ slozka, cesta, maxZnaku, odStrany, jakoObrazky }, ctx) => {
       try {
         const user = getUserFromCtx(ctx);
         const u = urciUmisteni(slozka, cesta, user.upn);
@@ -197,7 +200,22 @@ export const registerSouboryTools: ToolModule = (server) => {
         if ((info.velikost ?? 0) > MAX_CTENI) return textResult({ soubor: zobrazCestu(u), precteno: false, velikost: velikost(info.velikost), duvod: "Soubor je větší než 15 MB, nabídni odkaz ke stažení." });
         const res = await volej("soubor", { koren: u.koren.id, cesta: u.cesta });
         const data = new Uint8Array(await res.arrayBuffer());
-        const o = await precti(p, data, maxZnaku ?? 20_000);
+        const o = jakoObrazky && p === ".pdf" ? ({ druh: "text", text: "", zkraceno: false, sken: true } as const) : await precti(p, data, maxZnaku ?? 20_000);
+        if (o.druh === "text" && o.sken) {
+          const od = odStrany ?? 1;
+          const s = await strankyJakoObrazky(data, od, MAX_STRAN_NAJEDNOU);
+          const dalsi = od + MAX_STRAN_NAJEDNOU <= s.stran ? od + MAX_STRAN_NAJEDNOU : undefined;
+          const info = {
+            soubor: zobrazCestu(u),
+            sken: true,
+            stran: s.stran,
+            strany: s.obrazky.map((x) => x.strana),
+            bezObrazku: s.bezObrazku.length ? s.bezObrazku : undefined,
+            dalsiOdStrany: dalsi,
+            pokyn: s.obrazky.length ? "Stránky jsou jako obrázky níže, přečti je sám (text, podpis, razítko)." : "Na stránkách není sken ani text, nabídni odkaz ke stažení.",
+          };
+          return { content: [{ type: "text" as const, text: JSON.stringify(info) }, ...s.obrazky.map((x) => ({ type: "image" as const, data: x.data, mimeType: "image/png" }))] };
+        }
         if (o.druh === "obrazek") {
           return { content: [{ type: "text" as const, text: JSON.stringify({ soubor: zobrazCestu(u), velikost: velikost(data.length), zmeneno: datum(info.zmeneno) }) }, { type: "image" as const, data: o.data, mimeType: o.mimeType }] };
         }

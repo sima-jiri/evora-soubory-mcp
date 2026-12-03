@@ -27,6 +27,8 @@ Over 'absolutní cesta odmítnuta' { Invoke-WebRequest -UseBasicParsing ("$url/v
 Over 'neznámá složka odmítnuta' { Invoke-WebRequest -UseBasicParsing ("$url/vypis?" + (Q 'pohoda' '')) -Headers $h } 403
 Over 'neexistující soubor' { Invoke-WebRequest -UseBasicParsing ("$url/soubor?" + (Q $koren 'neexistuje-test-konektoru.pdf')) -Headers $h } 404
 Over 'zápis neexistuje' { Invoke-WebRequest -UseBasicParsing -Method Put ("$url/soubor?" + (Q $koren 'x.pdf')) -Headers $h -Body 'x' } 405
+Over 'složky projektů' { Invoke-WebRequest -UseBasicParsing ("$url/slozky?" + (Q $koren '') + '&hloubka=1') -Headers $h } 200
+Over 'co je nového' { Invoke-WebRequest -UseBasicParsing ("$url/nove?" + (Q $koren '') + '&dni=1&max=3') -Headers $h } 200
 Over 'zápis mimo povolené složky odmítnut' { Invoke-WebRequest -UseBasicParsing -Method Post ("$url/slozka?" + (Q 'pohoda' 'x')) -Headers $h } 403
 Over 'zápis s .. odmítnut' { Invoke-WebRequest -UseBasicParsing -Method Post ("$url/slozka?" + (Q $koren '..\x')) -Headers $h } 400
 Over 'smazání celé složky odmítnuto' { Invoke-WebRequest -UseBasicParsing -Method Post ("$url/kos?" + (Q $koren '')) -Headers $h } 400
