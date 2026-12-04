@@ -19,3 +19,9 @@ Další: analýza struktury (Jirka 3. 12.: chytré hledání „najdi projekt X�
 - Příčiny: služba vyřizuje požadavky po jednom a procházení disku smělo trvat 20 s, takže druhý dotaz ve frontě přetekl 30 s timeout konektoru; strom, složky a soubory index vůbec nepoužívaly; hledání v indexu porovnávalo jen poslední slovo cesty (`Split('')` místo `Split('\')`).
 - Oprava: limit procházení 12 s; strom (přehled) se s indexem počítá rovnou z indexu; složky a soubory zkusí disk 6 s a pak přejdou na index (výstup má `index` s časem); hledání v indexu porovnává celý název. `instalace.ps1` nepřeruší běžící index a nespouští ho znovu, když je čerstvý.
 - Na serveru je potřeba aktualizace služby (nové `soubory-sluzba.ps1` a `instalace.ps1`, znovu `instalace.ps1`).
+
+## 4. 12. 2026 – služba 2.3.0 (hledání ve velkých složkách)
+- Hlášení: hledání ve 100-Obchod pořád padalo na časový limit.
+- Příčina: hledání v indexu procházelo každý řádek v PowerShellu a u každého počítalo název bez diakritiky; u 100 000+ řádků to trvá přes 30 s. Navíc výpis složek z indexu dělil cestu chybně (`Split('')`).
+- Oprava: index má 5. sloupec s názvem bez diakritiky a hledá se jedním regulárním výrazem nad celým indexem (zlomek sekundy). Výběr větve (`Index-Pod`) taky regulárním výrazem. `soubory_stav` hlásí stav indexu (poslední běh, položky na složku, formát) ze souboru `index\beh.json`.
+- Na serveru: nové `soubory-sluzba.ps1`, `index-souboru.ps1`, `instalace.ps1`, znovu `instalace.ps1`; ta pozná starý formát indexu (`index\format.txt`) a hned spustí nový běh. Do jeho konce se hledá po disku (12 s, částečný výsledek).

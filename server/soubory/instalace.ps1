@@ -100,7 +100,11 @@ if ($ulohaIndexu -and $ulohaIndexu.State -eq 'Running') {
   Register-ScheduledTask -TaskName $UlohaIndex -Action $akceIndex -Trigger $noc -Settings $nastIndex -Principal $ucet -Description 'Noční index souborů pro Evora Soubory MCP: jen názvy, velikosti a data v povolených složkách.' | Out-Null
   # Hned spustit jen tehdy, když ještě není čerstvý index (mladší než 36 h); jinak až v noci.
   $cerstvy = @(Get-ChildItem -LiteralPath (Join-Path $Cil 'index') -Filter '*.tsv' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddHours(-36) })
-  if ($cerstvy.Count -eq 0) {
+  # Starý formát indexu (bez sloupce pro rychlé hledání) se přestaví hned.
+  $format = ''
+  $formatSoubor = Join-Path $Cil 'index\format.txt'
+  if (Test-Path -LiteralPath $formatSoubor) { $format = (Get-Content -LiteralPath $formatSoubor -Raw).Trim() }
+  if ($cerstvy.Count -eq 0 -or $format -ne '2') {
     Start-ScheduledTask -TaskName $UlohaIndex
     Write-Host '   Noční index: úloha Evora soubory MCP index (2:30), první běh právě začal.'
   } else {

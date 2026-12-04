@@ -163,7 +163,11 @@ export interface Info {
 export interface Zdravi {
   ok: boolean;
   verze: string;
-  koreny: { id: string; existuje: boolean }[];
+  koreny: { id: string; existuje: boolean; index?: string; indexBajtu?: number }[];
+  /** Poslední běh indexu (beh.json): začátek, hotové složky s počtem položek, konec. */
+  indexBeh?: { zacatek?: string; konec?: string; hotovo?: boolean; koreny?: Record<string, { polozek: number; sekund: number }> };
+  /** 2 = index s názvy bez diakritiky (rychlé hledání), 1 = starý formát. */
+  indexFormat?: string;
 }
 
 /** Info, nebo null když položka neexistuje (404). */

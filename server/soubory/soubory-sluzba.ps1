@@ -26,7 +26,7 @@
   Log: log\RRRR-MM.log - čas, metoda, akce, kořen, stav, velikost. Bez cest, názvů souborů a obsahu.
 #>
 $ErrorActionPreference = 'Stop'
-$Verze = '2.2.0'
+$Verze = '2.3.0'
 $Adresar = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $Nastaveni = Get-Content -Raw -Encoding UTF8 (Join-Path $Adresar 'nastaveni.json') | ConvertFrom-Json
@@ -207,7 +207,9 @@ function Index-Radky([string]$koren) {
   if ($fi.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddHours(-36)) { return $null }
   $c = $script:IndexCache[$koren]
   if ($c -and $c.cas -eq $fi.LastWriteTimeUtc) { return $c }
-  $c = @{ cas = $fi.LastWriteTimeUtc; radky = [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8) }
+  $radky = [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)
+  # norm = index má 5. sloupec (název bez diakritiky); jen takový jde prohledat rychle.
+  $c = @{ cas = $fi.LastWriteTimeUtc; radky = $radky; norm = ($radky.Count -gt 0 -and $radky[0].Split("`t").Count -ge 5) }
   $script:IndexCache[$koren] = $c
   return $c
 }
@@ -216,8 +218,11 @@ function Index-Pod($c, [string]$rel) {
   $pref = ''
   if ($rel) { $pref = $rel.TrimEnd('\') + '\' }
   $out = New-Object Collections.ArrayList
-  foreach ($r in $c.radky) {
-    $p = $r.Split("`t", 4)
+  # Předvýběr jedním regulárním výrazem (rychlý), po řádcích se pak prochází jen větev pod $rel.
+  $zdroj = $c.radky
+  if ($pref) { $zdroj = $c.radky -match ('^[^\t]*\t[^\t]*\t[^\t]*\t' + [regex]::Escape($pref)) }
+  foreach ($r in $zdroj) {
+    $p = $r.Split("`t", 5)
     if ($p.Count -lt 4) { continue }
     if ($pref -and -not $p[3].StartsWith($pref, [StringComparison]::OrdinalIgnoreCase)) { continue }
     [void]$out.Add(@($p[0], [int64]$p[1], [int64]$p[2], $p[3].Substring($pref.Length)))
@@ -315,8 +320,18 @@ function Obsluz($ctx) {
 
   switch ($akce) {
     'zdravi' {
-      $k = @($Koreny.Keys | Sort-Object | ForEach-Object { [ordered]@{ id = $_; existuje = (Test-Path -LiteralPath $Koreny[$_] -PathType Container) } })
-      Odpovez $ctx 200 ([ordered]@{ ok = $true; verze = $Verze; koreny = $k })
+      $k = @($Koreny.Keys | Sort-Object | ForEach-Object {
+        $o = [ordered]@{ id = $_; existuje = (Test-Path -LiteralPath $Koreny[$_] -PathType Container) }
+        $f = Join-Path $IndexDir ($_ + '.tsv')
+        if (Test-Path -LiteralPath $f) { $fi = Get-Item -LiteralPath $f; $o.index = $fi.LastWriteTime.ToString('s'); $o.indexBajtu = $fi.Length }
+        $o
+      })
+      $o = [ordered]@{ ok = $true; verze = $Verze; koreny = $k }
+      $bf = Join-Path $IndexDir 'beh.json'
+      if (Test-Path -LiteralPath $bf) { try { $o.indexBeh = (Get-Content -LiteralPath $bf -Raw -Encoding UTF8 | ConvertFrom-Json) } catch {} }
+      $ff = Join-Path $IndexDir 'format.txt'
+      $o.indexFormat = $(if (Test-Path -LiteralPath $ff) { (Get-Content -LiteralPath $ff -Raw).Trim() } else { '1' })
+      Odpovez $ctx 200 $o
       return 0
     }
     'vypis' {
@@ -368,23 +383,28 @@ function Obsluz($ctx) {
       $typ = Parametr $req 'typ'
       $max = Cislo $req 'max' 50 1 200
       $ix = Index-Radky $koren
-      if ($ix) {
+      if ($ix -and $ix.norm) {
+        # Celé hledání jedním regulárním výrazem nad řádky indexu: typ, větev pod $rel a všechna slova
+        # v názvu bez diakritiky (5. sloupec). Procházet 100 000 řádků po jednom v PowerShellu trvalo přes 30 s.
+        $pref = Rel-Cesta $koren $rel
+        if ($pref) { $pref = $pref.TrimEnd('\') + '\' }
+        $typRx = '[df]'
+        if ($typ -eq 'soubor') { $typRx = 'f' } elseif ($typ -eq 'slozka') { $typRx = 'd' }
+        $zaklad = '\t[^\t]*\t[^\t]*\t' + [regex]::Escape($pref) + '[^\t]*\t'
+        $rx = '^' + $typRx + $zaklad
+        foreach ($s in $slova) { $rx += '(?=[^\t]*' + [regex]::Escape($s) + ')' }
+        $shody = @($ix.radky -match $rx)
+        $prohledano = $ix.radky.Count
+        if ($pref) { $prohledano = @($ix.radky -match ('^[df]' + $zaklad)).Count }
         $vysledky = New-Object Collections.ArrayList
-        $vse = Index-Pod $ix (Rel-Cesta $koren $rel)
-        $zkraceno = $false
-        foreach ($p in $vse) {
-          if ($typ -eq 'soubor' -and $p[0] -eq 'd') { continue }
-          if ($typ -eq 'slozka' -and $p[0] -ne 'd') { continue }
-          $n = Bez-Diakritiky ($p[3].Split('\')[-1])
-          $shoda = $true
-          foreach ($s in $slova) { if (-not $n.Contains($s)) { $shoda = $false; break } }
-          if (-not $shoda) { continue }
-          $r = [ordered]@{ cesta = $p[3]; typ = $(if ($p[0] -eq 'd') { 'slozka' } else { 'soubor' }); zmeneno = ([DateTime]::new($p[2]).ToString('s')) }
-          if ($p[0] -ne 'd') { $r.velikost = $p[1] }
+        foreach ($radek in ($shody | Select-Object -First $max)) {
+          $p = $radek.Split("`t", 5)
+          $r = [ordered]@{ cesta = $p[3].Substring($pref.Length); typ = $(if ($p[0] -eq 'd') { 'slozka' } else { 'soubor' }); zmeneno = ([DateTime]::new([int64]$p[2]).ToString('s')) }
+          if ($p[0] -ne 'd') { $r.velikost = [int64]$p[1] }
           [void]$vysledky.Add($r)
-          if ($vysledky.Count -ge $max) { $zkraceno = $true; break }
         }
-        $out = [ordered]@{ vysledky = @($vysledky); prohledano = $vse.Count; index = $ix.cas.ToLocalTime().ToString('s') }
+        $zkraceno = $shody.Count -gt $max
+        $out = [ordered]@{ vysledky = @($vysledky); prohledano = $prohledano; index = $ix.cas.ToLocalTime().ToString('s') }
         if ($zkraceno) { $out.zkraceno = $true }
         Odpovez $ctx 200 $out
         return 0
@@ -457,7 +477,7 @@ function Obsluz($ctx) {
         # Disk nestihl: z nočního indexu (bez složek založených od té doby).
         $out = New-Object Collections.ArrayList; $zkr = $false
         foreach ($p in (Index-Pod $ix (Rel-Cesta $koren $rel))) {
-          if ($p[0] -eq 'd' -and $p[3].Split('').Count -le $hl) { [void]$out.Add([ordered]@{ cesta = $p[3]; zmeneno = ([DateTime]::new($p[2]).ToString('s')) }) }
+          if ($p[0] -eq 'd' -and $p[3].Split('\').Count -le $hl) { [void]$out.Add([ordered]@{ cesta = $p[3]; zmeneno = ([DateTime]::new($p[2]).ToString('s')) }) }
         }
         $o.index = $ix.cas.ToLocalTime().ToString('s')
       }

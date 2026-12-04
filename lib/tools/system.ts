@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canWrite, readOnlyMode } from "../auth/tokenStore";
+import { datum } from "../soubory/umisteni";
 import { SluzbaError, sluzbaNastavena, volejJson, type Zdravi } from "../soubory/client";
 import { korenyUzivatele, vsechnyKoreny } from "../soubory/koreny";
 import { errorResult, getUserFromCtx, textResult } from "./context";
@@ -43,7 +44,7 @@ export const registerSystemTools: ToolModule = (server) => {
     {
       title: "Soubory – stav připojení",
       description:
-        "Check the connection to the file service on the company server (EVORASERVER) through the Cloudflare tunnel: whether it answers, its version, and whether each allowed folder exists on the server. Use it first when something fails.",
+        "Check the connection to the file service on the company server (EVORASERVER) through the Cloudflare tunnel: whether it answers, its version, whether each allowed folder exists on the server, and the state of the nightly file index (last run, items per folder). Use it first when something fails.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -58,6 +59,9 @@ export const registerSystemTools: ToolModule = (server) => {
           throw e;
         }
         const naServeru = new Map(z.koreny.map((k) => [k.id, k.existuje]));
+        const ix = new Map(z.koreny.map((k) => [k.id, k] as const));
+        const beh = z.indexBeh;
+        const cerstvy = (t?: string) => !!t && Date.now() - new Date(t).getTime() < 36 * 3600_000;
         return textResult({
           sluzba: "v pořádku",
           verze: z.verze,
@@ -65,7 +69,16 @@ export const registerSystemTools: ToolModule = (server) => {
           slozky: vsechnyKoreny().map((k) => ({
             nazev: k.nazev,
             naServeru: naServeru.get(k.id) === true ? "ok" : naServeru.has(k.id) ? "složka neexistuje" : "služba ji nezná – doplň do nastaveni.json",
+            index: ix.get(k.id)?.index
+              ? `${datum(ix.get(k.id)!.index)}${cerstvy(ix.get(k.id)!.index) ? "" : " (starší než 36 h, nepoužívá se)"}${beh?.koreny?.[k.id] ? `, ${beh.koreny[k.id].polozek} položek` : ""}`
+              : "není",
           })),
+          index: z.indexBeh
+            ? {
+                posledniBeh: `${datum(beh?.zacatek)}${beh?.hotovo ? ` až ${datum(beh?.konec)}` : " – ještě běží nebo spadl"}`,
+                format: z.indexFormat === "2" ? "rychlé hledání" : "starý (hledání pomalé, přestaví se instalací nebo v noci)",
+              }
+            : z.verze < "2.3" ? "služba je starší než 2.3.0, stav indexu nehlásí" : "index ještě neběžel",
         });
       } catch (e) {
         return errorResult(e);
