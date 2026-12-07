@@ -12,6 +12,7 @@ import {
   najdiDuplicitu,
   nahledListku,
   otisk,
+  chceRok,
   pravidloZip,
   rozbalZip,
   type Operace,
@@ -134,7 +135,7 @@ export const registerZapisTools: ToolModule = (server) => {
     {
       title: "Soubory – připravit nahrání souboru",
       description:
-        "Prepare uploading a NEW file into a folder. Source: a Microsoft 365 file (odkaz = SharePoint/OneDrive link) or an e-mail attachment (zpravaId from the Evora M365 connector's mail_search/mail_get, schranka for a shared mailbox, priloha = attachment name or id; one attachment per upload) – the server downloads it after confirmation, nothing goes through the chat, max 95 MB. Without a source, the content is sent as base64 in soubory_potvrdit_zapis (max 3 MB). A file with the same name is never overwritten. Raiffeisenbank statements: PDF → 040-Uctarna\\\\BANKY\\\\RB\\\\VÝPISY PDF, .gpc → 040-Uctarna\\\\BANKY\\\\RB\\\\DATOVÉ VÝPISY (refused when the same file name is already in its subfolder Načtené). RB data statements arrive as a ZIP attachment: pass the ZIP as the source with target DATOVÉ VÝPISY and the connector unpacks it and uploads only the .gpc files inside (each checked against Načtené; the preview lists them). Returns a preview and a ticket; confirm with soubory_potvrdit_zapis only after the user's explicit yes in a NEW message.",
+        "Prepare uploading a NEW file into a folder. Source: a Microsoft 365 file (odkaz = SharePoint/OneDrive link) or an e-mail attachment (zpravaId from the Evora M365 connector's mail_search/mail_get, schranka for a shared mailbox, priloha = attachment name or id; one attachment per upload) – the server downloads it after confirmation, nothing goes through the chat, max 95 MB. Without a source, the content is sent as base64 in soubory_potvrdit_zapis (max 3 MB). A file with the same name is never overwritten. Raiffeisenbank statements: PDF → 040-Uctarna\\\\BANKY\\\\RB\\\\VÝPISY PDF\\\\<year of the statement period> (never directly into VÝPISY PDF), .gpc → 040-Uctarna\\\\BANKY\\\\RB\\\\DATOVÉ VÝPISY (refused when the same file name is already in its subfolder Načtené). RB data statements arrive as a ZIP attachment: pass the ZIP as the source with target DATOVÉ VÝPISY and the connector unpacks it and uploads only the .gpc files inside (each checked against Načtené; the preview lists them). Returns a preview and a ticket; confirm with soubory_potvrdit_zapis only after the user's explicit yes in a NEW message.",
       inputSchema: z.object({
         slozka: slozkaPole,
         cesta: z.string().max(400).optional().describe("Target folder (must exist), e.g. 'BANKY\\\\RB\\\\VÝPISY PDF' or a pasted 'V:\\\\…' path."),
@@ -151,6 +152,7 @@ export const registerZapisTools: ToolModule = (server) => {
         const user = getUserFromCtx(ctx);
         if (odkaz && zpravaId) throw new ToolInputError("Zadej buď odkaz na soubor, nebo e-mail s přílohou, ne obojí.");
         const cil = mistoZapisu(slozka, cesta, user);
+        if (chceRok(cil.koren.id, cil.cesta)) throw new ToolInputError(`Výpisy se ukládají do podsložky podle roku výpisu, např. ${zobrazCestu(cil, String(new Date().getFullYear()))}. Zadej cestu i s rokem; když složka roku chybí, připrav ji přes soubory_pripravit_slozku.`);
         await musiBytSlozka(cil);
         const zdroj = odkaz || zpravaId ? await zjistiZdroj(user.oid, { odkaz, zpravaId, schranka, priloha }) : undefined;
         // ZIP do složky s pravidlem rozbalení (datové výpisy RB): nahrají se soubory z archivu, ne ZIP.

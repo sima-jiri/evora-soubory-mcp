@@ -25,3 +25,6 @@ Další: analýza struktury (Jirka 3. 12.: chytré hledání „najdi projekt X�
 - Příčina: hledání v indexu procházelo každý řádek v PowerShellu a u každého počítalo název bez diakritiky; u 100 000+ řádků to trvá přes 30 s. Navíc výpis složek z indexu dělil cestu chybně (`Split('')`).
 - Oprava: index má 5. sloupec s názvem bez diakritiky a hledá se jedním regulárním výrazem nad celým indexem (zlomek sekundy). Výběr větve (`Index-Pod`) taky regulárním výrazem. `soubory_stav` hlásí stav indexu (poslední běh, položky na složku, formát) ze souboru `index\beh.json`.
 - Na serveru: nové `soubory-sluzba.ps1`, `index-souboru.ps1`, `instalace.ps1`, znovu `instalace.ps1`; ta pozná starý formát indexu (`index\format.txt`) a hned spustí nový běh. Do jeho konce se hledá po disku (12 s, částečný výsledek).
+
+## 7. 12. 2026 – výpisy PDF po rocích
+- PDF výpisy RB se ukládají do `VÝPISY PDF\<rok výpisu>` (existují 2019, 2020, 2025, 2026). Rok = období výpisu, ne dnešek. Nahrání přímo do `VÝPISY PDF` konektor odmítne s návodem. `.gpc` dál přímo do `DATOVÉ VÝPISY` (kvůli kontrole `Načtené`).

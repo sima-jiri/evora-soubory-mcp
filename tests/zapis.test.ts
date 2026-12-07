@@ -195,3 +195,20 @@ describe("zápis", () => {
     expect((await zavolej("soubory_pripravit_presun", { slozka: "obchod", cesta: "P", cilCesta: "P\\Sub" })).t).toContain("do ní samotné");
   });
 });
+
+describe("výpisy PDF po rocích", () => {
+  it("přímo do VÝPISY PDF nenahraje, do roku ano", async () => {
+    process.env.SOUBORY_READ_ONLY = "false";
+    process.env.SOUBORY_OMEZENE_USERS = JA;
+    const s = "BANKY\\RB\\VÝPISY PDF";
+    sluzba({ [`ecz-uctarna:${s}`]: "slozka", [`ecz-uctarna:${s}\\2026`]: "slozka" });
+    const { r, t } = await zavolej("soubory_pripravit_nahrani", { cesta: `V:\\040-Uctarna\\${s}`, nazev: "vypis.pdf" });
+    expect(r.isError).toBe(true);
+    expect(t).toContain("podle roku");
+    const ok = await zavolej("soubory_pripravit_nahrani", { cesta: `V:\\040-Uctarna\\${s}\\2026`, nazev: "vypis.pdf" });
+    expect(ok.j.nahled.kam).toBe(`040-Uctarna\\${s}\\2026\\vypis.pdf`);
+    vi.restoreAllMocks();
+    delete process.env.SOUBORY_READ_ONLY;
+    delete process.env.SOUBORY_OMEZENE_USERS;
+  });
+});

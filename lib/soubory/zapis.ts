@@ -37,6 +37,10 @@ export const KONTROLY_DUPLICIT = [{ koren: "ecz-uctarna", slozka: "BANKY\\RB\\DA
  * datové výpisy RB chodí e-mailem jako ZIP s .gpc uvnitř). Každý rozbalený soubor prochází stejnou kontrolou
  * existence a duplicit jako samostatné nahrání.
  */
+/** Složky členěné po rocích: soubor se nenahrává přímo do nich, ale do podsložky roku (pokyn Jirky 7. 12. 2026). */
+export const SLOZKY_PO_ROCICH = [{ koren: "ecz-uctarna", slozka: "BANKY\\RB\\VÝPISY PDF" }];
+export const chceRok = (koren: string, slozka: string) => SLOZKY_PO_ROCICH.some((p) => p.koren === koren && p.slozka.normalize("NFC").toLowerCase() === slozka.normalize("NFC").toLowerCase());
+
 export const ROZBALIT_ZIP = [{ koren: "ecz-uctarna", slozka: "BANKY\\RB\\DATOVÉ VÝPISY", pripony: [".gpc"] }];
 export const ZIP_MAX_SOUBORU = 50;
 export const ZIP_MAX_SOUBOR = 10 * 1024 * 1024;
